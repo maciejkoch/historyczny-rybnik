@@ -11,4 +11,4 @@ Plan funkcji, nie opis aktualnie dostępnej aplikacji. Wymagania są punktem odn
 - [Projekt edytora](mocki/projekt-edytora.html) — nowszy podgląd desktopowego edytora z pełnym modelem miejsca.
 - [Układ roboczy](mocki/uklad-roboczy.html) — wcześniejszy szkic listy i edytora; zawiera nieaktualny przycisk ręcznego zaznaczania wycinka. Uzgodnione wymagania przewidują zaznaczanie przez AI.
 
-Pliki HTML można otworzyć w przeglądarce. Rozbieżności pomiędzy makietami a wymaganiami rozstrzygają wymagania; szczegółowy projekt architektury i infrastruktury wymaga dalszego opracowania.
+Makiety zachowują wcześniejsze pomysły na zatwierdzanie propozycji. Obowiązujący plan przewiduje zapis bezpośrednio do szkicu i uzyskiwanie zgody w panelu AI przed edycją uzupełnionego szkicu. Pliki HTML można otworzyć w przeglądarce. Rozbieżności pomiędzy makietami a wymaganiami rozstrzygają wymagania; szczegółowy projekt architektury i infrastruktury wymaga dalszego opracowania.

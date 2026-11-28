@@ -30,7 +30,7 @@ export function requireCreatorIdentity(request) {
   if (request.auth.token.admin !== true)
     throw new HttpsError('permission-denied', 'Administrator role required');
 }
-function authorize(request) {
+export function authorizeCreator(request) {
   requireApp(request);
   requireCreatorIdentity(request);
 }
@@ -60,7 +60,7 @@ function draftDto(snapshot) {
     updatedAt: value.updatedAt.toDate().toISOString(),
   });
 }
-export async function listCreatorPlaces(db, request, checkAccess = authorize) {
+export async function listCreatorPlaces(db, request, checkAccess = authorizeCreator) {
   checkAccess(request);
   validate(creatorEmptyRequestSchema, request.data);
   const [places, drafts] = await Promise.all([
@@ -99,7 +99,7 @@ export async function listCreatorPlaces(db, request, checkAccess = authorize) {
   items.sort((a, b) => a.name.localeCompare(b.name, 'pl') || a.id.localeCompare(b.id));
   return creatorListResponseSchema.parse({ places: items });
 }
-export async function createCreatorDraft(db, request, checkAccess = authorize) {
+export async function createCreatorDraft(db, request, checkAccess = authorizeCreator) {
   checkAccess(request);
   validate(creatorEmptyRequestSchema, request.data);
   const ref = db.collection('placeDrafts').doc();
@@ -109,7 +109,7 @@ export async function createCreatorDraft(db, request, checkAccess = authorize) {
   });
   return draftDto(await ref.get());
 }
-export async function openCreatorDraft(db, request, checkAccess = authorize) {
+export async function openCreatorDraft(db, request, checkAccess = authorizeCreator) {
   checkAccess(request);
   const { id } = validate(creatorIdRequestSchema, request.data);
   const ref = db.collection('placeDrafts').doc(id),
@@ -131,7 +131,7 @@ export async function openCreatorDraft(db, request, checkAccess = authorize) {
   if (!saved.exists) throw new HttpsError('not-found', 'Draft unavailable');
   return draftDto(saved);
 }
-export async function deleteCreatorDraft(db, request, checkAccess = authorize) {
+export async function deleteCreatorDraft(db, request, checkAccess = authorizeCreator) {
   checkAccess(request);
   const { id } = validate(creatorIdRequestSchema, request.data);
   const ref = db.collection('placeDrafts').doc(id),
@@ -147,23 +147,62 @@ export async function deleteCreatorDraft(db, request, checkAccess = authorize) {
   return { ok: true };
 }
 
-export async function saveCreatorDraft(db, request, checkAccess = authorize) {
+export async function saveCreatorDraft(db, request, checkAccess = authorizeCreator) {
   checkAccess(request);
   const { id, data: content } = validate(creatorSaveRequestSchema, request.data);
+  await writeDraft(db, id, () => content);
+  return { ok: true };
+}
+
+async function writeDraft(db, id, update) {
   const ref = db.collection('placeDrafts').doc(id);
-  await db.runTransaction(async (tx) => {
+  return db.runTransaction(async (tx) => {
     const current = await tx.get(ref);
     if (!current.exists) throw new HttpsError('not-found', 'Draft unavailable');
+    const content = update(current);
     tx.set(ref, {
       ...content,
       createdAt: current.data().createdAt,
       updatedAt: FieldValue.serverTimestamp(),
     });
+    return content;
   });
-  return { ok: true };
 }
 
-export async function validateCreatorPublication(db, request, checkAccess = authorize) {
+export async function readCreatorAiDraft(db, id) {
+  const [draft, place] = await Promise.all([
+    db.collection('placeDrafts').doc(id).get(),
+    db.collection('places').doc(id).get(),
+  ]);
+  if (!draft.exists) throw new HttpsError('not-found', 'Draft unavailable');
+  return { data: draftDto(draft).data, existingPlace: place.exists };
+}
+
+export async function patchCreatorAiDraft(db, id, patch, signal) {
+  return writeDraft(db, id, (current) => {
+    signal.throwIfAborted();
+    const previous = data(current.data());
+    for (const material of patch.materials ?? []) {
+      if (
+        !previous.materials?.some((stored) =>
+          [
+            'materialId',
+            'storagePath',
+            'thumbnailPath',
+            'sha256',
+            'thumbnailSha256',
+            'width',
+            'height',
+          ].every((key) => stored[key] === material[key]),
+        )
+      )
+        throw new HttpsError('invalid-argument', 'Use an existing draft material');
+    }
+    return validate(draftDataSchema, { ...previous, ...patch });
+  });
+}
+
+export async function validateCreatorPublication(db, request, checkAccess = authorizeCreator) {
   checkAccess(request);
   const { id, data: expected } = validate(creatorSaveRequestSchema, request.data);
   const [draft, current] = await Promise.all([
@@ -190,7 +229,7 @@ export async function validateCreatorPublication(db, request, checkAccess = auth
     return { ok: false, issues: [{ path: ['slug'], code: 'slug_taken' }] };
   return { ok: true, issues: [] };
 }
-export async function publishCreatorDraft(db, request, checkAccess = authorize) {
+export async function publishCreatorDraft(db, request, checkAccess = authorizeCreator) {
   checkAccess(request);
   const { id, data: expected } = validate(creatorSaveRequestSchema, request.data);
   const draftRef = db.collection('placeDrafts').doc(id);
@@ -231,7 +270,7 @@ export async function publishCreatorDraft(db, request, checkAccess = authorize) 
     return { ok: true, issues: [] };
   });
 }
-export async function restoreCreatorDraft(db, request, checkAccess = authorize) {
+export async function restoreCreatorDraft(db, request, checkAccess = authorizeCreator) {
   checkAccess(request);
   const { id } = validate(creatorIdRequestSchema, request.data);
   const draftRef = db.collection('placeDrafts').doc(id),
@@ -251,7 +290,7 @@ export async function restoreCreatorDraft(db, request, checkAccess = authorize) 
   });
   return { ok: true };
 }
-export async function unpublishCreatorPlace(db, request, checkAccess = authorize) {
+export async function unpublishCreatorPlace(db, request, checkAccess = authorizeCreator) {
   checkAccess(request);
   const { id } = validate(creatorIdRequestSchema, request.data);
   const draftRef = db.collection('placeDrafts').doc(id),

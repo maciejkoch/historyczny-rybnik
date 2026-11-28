@@ -34,11 +34,11 @@ Walidacja pełnego szkicu, publikacja nowego miejsca lub zmian istniejącego wra
 
 **Odbiór:** administrator tworzy miejsce ręcznie, publikuje je w bazie dev, zmienia szkic i przywraca wersję opublikowaną. Ręczny proces pracy z miejscem jest kompletny.
 
-## 6. Agent i propozycje zmian na żywo
+## 6. Agent edytujący szkic i szacowany koszt
 
-Agent Genkit zna model miejsca, aktualny szkic i kontekst bieżącej rozmowy. Obejmuje pętlę narzędzi, rzeczywisty postęp pracy, strumieniowanie propozycji do formularza i podglądu, czytelne porównanie zmian, kolejny prompt, akceptację i odrzucenie. Ręczne zmiany są zapisywane przed uruchomieniem agenta; podczas jego pracy formularz jest tylko do odczytu. Akceptacja dotyczy przedstawionej propozycji; ostatni zapis szkicu wygrywa.
+Agent Genkit zna model miejsca, aktualny szkic i kontekst rozmowy. Edytuje szkic przez wspólną logikę zapisu, a panel AI pokazuje rzeczywisty postęp. Nowy pusty szkic może uzupełnić od razu. Przy uzupełnionym szkicu agent krótko przedstawia zamierzony zakres w panelu AI i czeka na zatwierdzenie, odrzucenie lub odpowiedź tekstową. Instrukcja systemowa przypisuje modelowi interpretację zgody. Ręczne zmiany są zapisywane przed uruchomieniem agenta, a podczas jego pracy formularz jest tylko do odczytu. Formularz i podgląd pokazują kolejne zapisy. Po każdej odpowiedzi panel pokazuje szacowany koszt odpowiedzi oraz sumę rozmowy.
 
-**Odbiór:** administrator prosi o zmianę opisu i dodanie wzmianki, widzi proponowane wartości, może poprosić o poprawkę i zatwierdzić albo odrzucić wynik. Propozycja nie zmienia szkicu przed zatwierdzeniem.
+**Odbiór lokalny przez właściciela.** Agent uzupełnia nowy pusty szkic bez dodatkowej zgody. Dla uzupełnionego szkicu proponuje zmianę opisu i dodanie wzmianki. Po odpowiedzi „Dodaj wzmiankę, ale nie zmieniaj opisu” zapisuje wzmiankę. Odrzucenie osobnej propozycji pozostawia szkic bez zmian. Po każdej odpowiedzi panel aktualizuje szacunek kosztu.
 
 ## 7. Źródła dla agenta: PDF-y i linki
 
@@ -48,9 +48,9 @@ Linki podawane w rozmowie, prywatne przesyłanie dokumentów, lista i usuwanie P
 
 ## 8. Skany z ramką przygotowane przez AI
 
-Agent wybiera stronę i fragment, a kod przygotowuje pełny skan z ramką i miniaturę. Podgląd przed akceptacją, powiązanie materiału ze wzmianką oraz sprzątanie odrzuconych lub porzuconych materiałów tymczasowych.
+Agent wybiera stronę i fragment, a kod przygotowuje pełny skan z ramką i miniaturę. Podgląd skanu, powiązanie materiału ze wzmianką oraz sprzątanie porzuconych materiałów tymczasowych. Agent stosuje zasady zgody na zmiany szkicu z zadania 6.
 
-**Odbiór:** dla wielostronicowego PDF-u administrator prosi o fragment strony i widzi skan z ramką oraz jego powiązanie ze wzmianką przed zatwierdzeniem.
+**Odbiór:** dla wielostronicowego PDF-u administrator prosi o fragment strony i widzi skan z ramką oraz jego powiązanie ze wzmianką w podglądzie szkicu.
 
 ## 9. Wspólne wskazówki dla AI
 
@@ -60,9 +60,9 @@ Edycja, zapis i przywracanie dodatkowych wskazówek administratora na stronie li
 
 ## 10. Koszty, limity i odbiór całości
 
-Szacowany koszt oraz stan limitu zadania, z konfigurowalnym domyślnym limitem **1 USD na zadanie**. Pełny scenariusz z rzeczywistym Gemini i reprezentatywnym skanem; sprawdzenie błędów, utraty połączenia i ponownego otwarcia. Weryfikacja całości oraz aktualizacja właściwej dokumentacji.
+Konfigurowalny limit kosztu z domyślną wartością **1 USD na zadanie**, prezentacja jego stanu oraz weryfikacja szacunku kosztu z zadania 6. Pełny scenariusz z rzeczywistym Gemini i reprezentatywnym skanem; sprawdzenie błędów, utraty połączenia i ponownego otwarcia. Weryfikacja całości oraz aktualizacja właściwej dokumentacji.
 
-**Odbiór:** przechodzi lokalny scenariusz od utworzenia szkicu przez źródła, propozycję i akceptację po publikację w bazie dev. Osobno sprawdzono odrzucenie, edycję istniejącego miejsca, przywrócenie oraz usuwanie szkicu.
+**Odbiór:** przechodzi lokalny scenariusz od utworzenia szkicu przez źródła i edycję agenta po publikację w bazie dev. Osobno sprawdzono odrzucenie, edycję istniejącego miejsca, przywrócenie oraz usuwanie szkicu.
 
 ## Kolejność i zależności
 

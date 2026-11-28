@@ -1,6 +1,6 @@
 # Kreator miejsc z pomocą AI — wymagania
 
-> Status: plan funkcji MVP, 24 listopada 2026. Dokument opisuje uzgodnione wymagania i propozycje do dopracowania, a nie funkcję dostępną w aplikacji. Aktualny stan opisują [README](../../../README.md) i [TECHNICAL](../../../TECHNICAL.md). Obowiązujący model danych określają kontrakty w kodzie; ich opis zawiera [schemat miejsca](../place-schema.md).
+> Status: plan funkcji MVP, aktualizacja 28 listopada 2026. Dokument opisuje uzgodnione wymagania i propozycje do dopracowania, a nie funkcję dostępną w aplikacji. Aktualny stan opisują [README](../../../README.md) i [TECHNICAL](../../../TECHNICAL.md). Obowiązujący model danych określają kontrakty w kodzie; ich opis zawiera [schemat miejsca](../place-schema.md).
 
 ## Cel i dostęp
 
@@ -16,11 +16,11 @@ Lista umożliwia wyszukiwanie po nazwie, edycję miejsca i utworzenie nowego. Po
 
 ## Instrukcje dla AI
 
-Agent otrzymuje stałą instrukcję określającą cel i kontekst pracy: przygotowywanie oraz edycję historycznych miejsc Rybnika, przede wszystkim z okresu przedwojennego. Instrukcja obejmuje znaczenie modelu miejsca, pracę ze źródłami i narzędziami, oznaczanie niepewności, pytanie o niejasne polecenia oraz przedstawianie zmian do akceptacji. Stałe zasady są utrzymywane wraz z aplikacją.
+Agent otrzymuje stałą instrukcję określającą cel i kontekst pracy: przygotowywanie oraz edycję historycznych miejsc Rybnika, przede wszystkim z okresu przedwojennego. Instrukcja obejmuje znaczenie modelu miejsca, pracę ze źródłami i narzędziami, oznaczanie niepewności, pytanie o niejasne polecenia oraz uzyskiwanie zgody przed edycją uzupełnionego szkicu. Stałe zasady są utrzymywane wraz z aplikacją.
 
 Na stronie listy miejsc administrator ma dostęp do sekcji **„Instrukcje dla AI”**. Może tam edytować i zapisać dodatkowe wskazówki redakcyjne, np. dotyczące stylu opisów lub sposobu pracy ze źródłami, oraz przywrócić domyślne wskazówki. Interfejs informuje, że wskazówki są wspólne dla administratorów, i pokazuje czas ostatniej zmiany. Zapisana konfiguracja jest przekazywana agentowi przy kolejnych uruchomieniach bez potrzeby wydania nowej wersji aplikacji.
 
-Dodatkowe wskazówki uzupełniają stałe zasady; nie mogą ich znosić ani obchodzić autoryzacji, walidacji lub akceptacji zmian. Uprawnienia i walidacja są egzekwowane przez backend niezależnie od instrukcji dla modelu. To konfiguracja promptu, nie trenowanie ani fine-tuning modelu. Wskazówki są zapisywane niezależnie od historii rozmowy, która w MVP nie jest trwale przechowywana.
+Dodatkowe wskazówki uzupełniają stałe zasady; nie mogą zastępować zasad uzyskiwania zgody ani obchodzić autoryzacji i walidacji. Uprawnienia i walidacja są egzekwowane przez backend niezależnie od instrukcji dla modelu. To konfiguracja promptu, nie trenowanie ani fine-tuning modelu. Wskazówki są zapisywane niezależnie od historii rozmowy, która w MVP nie jest trwale przechowywana.
 
 ## Edytor
 
@@ -28,7 +28,7 @@ Edytor ma trzy sąsiadujące panele, których szerokość można zmieniać:
 
 1. **AI:** rozmowa, dokumenty, postęp pracy i propozycje zmian.
 2. **Edycja ręczna:** formularz miejsca, wzmianek, materiałów i lokalizacji.
-3. **Podgląd:** karta oparta na zapisanym szkicu albo, podczas pracy z AI, na wyraźnie oznaczonej propozycji.
+3. **Podgląd:** karta oparta na ostatnim zapisanym stanie szkicu, aktualizowana po zapisach agenta.
 
 ### Asystent znający model miejsca
 
@@ -50,13 +50,14 @@ AI może przeanalizować wielostronicowy PDF, wybrać właściwą stronę i przy
 
 Interfejs pokazuje, że AI pracuje, i przedstawia możliwie szczegółowy, rzeczywisty postęp — zakres dostępnych informacji zależy od wybranego rozwiązania. Nie należy sugerować działań, których nie można potwierdzić. Podczas pracy AI formularz jest tylko do odczytu.
 
-Dla **nowego i istniejącego miejsca** AI na bieżąco przygotowuje tymczasową propozycję. Formularz i karta podglądu pokazują jej kolejne wyniki podczas pracy agenta, np. nową wzmiankę, przygotowany skan i ich powiązanie. Proponowane pola i materiały są wyraźnie oznaczone jako niezatwierdzone; ich pojawienie się zależy od dostępności użytecznego wyniku danego kroku. Propozycja nie zmienia zapisanego szkicu ani wersji publicznej.
+- **Nowe miejsce z pustym szkicem:** agent może od razu uzupełniać cały szkic. Pusty szkic to szkic nowego miejsca bez treści wprowadzonej przez administratora lub agenta. Wartości techniczne i domyślne nie stanowią treści. Zgoda nie jest potrzebna w trakcie tego samego zadania rozpoczętego na pustym szkicu.
+- **Istniejące miejsce lub uzupełniony szkic:** przed pierwszym zapisem danego zadania agent krótko przedstawia w panelu AI zamierzony zakres, np. „Proponuję zmienić opis i dodać wzmiankę”. Administrator może wybrać **„Zatwierdź”**, **„Odrzuć”** albo odpowiedzieć własnymi słowami. „Dodaj wzmiankę, ale nie zmieniaj opisu” upoważnia agenta do dodania wzmianki. Agent interpretuje odpowiedź w kontekście rozmowy, prosi o wyjaśnienie, gdy zgoda jest niejasna, i po odrzuceniu pozostawia szkic bez zmian.
 
-Po zakończeniu pracy administrator może wybrać **„OK”**, **„Odrzuć”** albo wysłać kolejne polecenie, aby agent kontynuował i poprawił tę samą propozycję w kontekście rozmowy. „OK” zatwierdza przedstawiony wynik i powoduje jego walidację oraz zapis do szkicu; „Odrzuć” usuwa propozycję z widoku i przywraca widok zapisanego szkicu. Obie akcje dotyczą tak samo nowych, jak i istniejących miejsc. Publikacja pozostaje osobną decyzją.
+Zasady uzyskiwania i interpretowania zgody są częścią instrukcji systemowej. Formularz i karta pokazują kolejne zapisy do tego samego szkicu, który edytuje administrator. Jeśli agent powołuje się na źródło, podaje jego nazwę oraz dostępne wskazanie, np. stronę dokumentu. Publikacja jest osobną akcją administratora.
 
-Przed uruchomieniem agenta aplikacja kończy trwający automatyczny zapis ręcznych zmian. Jeśli zapis się nie uda, informuje o tym i nie uruchamia agenta na nieaktualnym szkicu. Zatwierdzenie odnosi się do konkretnej przedstawionej propozycji. Ostatni zapis szkicu wygrywa, także jeśli inny administrator zmienił go podczas pracy AI; nie wykrywamy konfliktów edycji. Przy błędzie zapisu lub zerwanym połączeniu nie przedstawia propozycji jako zapisanej; sposób odzyskania stanu i tymczasowych materiałów zostanie określony w architekturze.
+Przed uruchomieniem agenta aplikacja kończy automatyczny zapis ręcznych zmian. W przypadku błędu informuje o nim i wstrzymuje uruchomienie. Ostatni zapis wspólnego szkicu wygrywa również przy pracy dwóch administratorów. Po przerwaniu połączenia aplikacja ponownie odczytuje szkic, żeby pokazać faktycznie zapisany stan.
 
-Propozycja musi być zrozumiała przed akceptacją. Pokazuje, jakiego pola, wzmianki lub materiału dotyczy; przy zmianie tekstu pokazuje dotychczasową i pełną proponowaną treść. Nową wzmiankę przedstawia z jej treścią, nowy skan jako podgląd, a usunięcie jednoznacznie wskazuje usuwany element. Jeśli AI powołuje się na źródło, pokazuje je wraz z dostępnym wskazaniem, np. stroną dokumentu. Przy kilku zmianach każdą przedstawia w sposób pozwalający ją ocenić. Szczegółowy sposób zatwierdzania części zestawu wymaga dopracowania.
+Po każdej odpowiedzi AI panel pokazuje szacowany koszt tej odpowiedzi oraz sumę dla otwartej rozmowy. Koszt odpowiedzi uwzględnia wszystkie wywołania modelu wykonane w jej ramach.
 
 ## Formularz ręczny
 
@@ -89,7 +90,7 @@ Pod formularzem znajduje się mapa umożliwiająca wskazanie punktu, określenie
 
 ## Zapis, podgląd i publikacja
 
-Szkic jest wspólny dla administratorów. Ręczne zmiany zapisują się automatycznie; interfejs pokazuje stan zapisu: zapisywanie, powodzenie lub błąd. Nieudany zapis musi być widoczny i możliwy do ponowienia. Poza trybem propozycji AI podgląd pokazuje aktualny **zapisany** stan szkicu. Podczas przygotowywania i oceny propozycji pokazuje zapisany szkic wraz z tymczasowymi zmianami AI, wyraźnie oznaczonymi jako niezatwierdzone. Oba widoki odróżniają się od wersji publicznej.
+Szkic jest wspólny dla administratorów. Ręczne zmiany zapisują się automatycznie, a interfejs pokazuje stan zapisu. Nieudany zapis musi być widoczny i możliwy do ponowienia. Podgląd szkicu przedstawia ostatni zapis, także po edycji przez AI, i jest odróżniony od wersji publicznej.
 
 Przycisk „Publikuj” publikuje zapisany szkic: tworzy publiczną kartę nowego miejsca albo zastępuje opublikowaną wersję istniejącego. Przed publikacją aplikacja sprawdza dane wymagane przez kontrakt. Miejsce można opublikować bez lokalizacji, zdjęcia i innych niewymaganych danych.
 
@@ -101,16 +102,16 @@ Przycisk „Publikuj” publikuje zapisany szkic: tworzy publiczną kartę noweg
 
 1. Administrator wybiera „Dodaj nowe miejsce”.
 2. Wprowadza dane ręcznie lub przekazuje AI polecenia, linki i PDF-y.
-3. AI przygotowuje propozycję, a formularz i karta na bieżąco pokazują jej oznaczone wyniki, w tym materiały i powiązania.
-4. Administrator może poprosić AI o poprawki, zatwierdzić propozycję albo ją odrzucić. Zatwierdzona propozycja zapisuje się do szkicu; odrzucenie jej nie zmienia.
+3. Jeśli szkic jest pusty, agent uzupełnia go od razu, a formularz i karta pokazują kolejne zapisy.
+4. Gdy administrator zleci nowe zmiany w uzupełnionym szkicu, agent najpierw uzyskuje zgodę na ich zakres.
 5. Administrator sprawdza zapisany szkic i publikuje go osobną akcją.
 
 ### Edycja istniejącego miejsca
 
 1. Administrator wyszukuje miejsce i otwiera jego szkic; czat zaczyna się od pustej rozmowy.
 2. Poprawia dane ręcznie albo prosi AI o przygotowanie zmiany.
-3. Podczas pracy AI formularz jest tylko do odczytu. Formularz i podgląd na bieżąco pokazują oznaczone propozycje AI.
-4. Administrator może poprosić AI o poprawki, zatwierdzić propozycję albo ją odrzucić. Po zapisie sprawdza szkic i publikuje go albo przywraca wersję opublikowaną.
+3. Agent przedstawia krótki zakres zmian w panelu AI. Administrator zatwierdza, odrzuca lub wskazuje, co agent ma wykonać.
+4. Formularz i podgląd pokazują zapisane zmiany agenta. Administrator sprawdza szkic i publikuje go albo przywraca wersję opublikowaną.
 
 ## Kryteria odbioru
 
@@ -122,10 +123,11 @@ Przycisk „Publikuj” publikuje zapisany szkic: tworzy publiczną kartę noweg
 - Agent otrzymuje stałe instrukcje o celu i kontekście projektu. Administrator może z listy miejsc zapisać lub przywrócić wspólne dodatkowe wskazówki, które działają bez wydania aplikacji i nie omijają zabezpieczeń.
 - AI rozumie cel pracy, model, aktualny formularz i kontekst bieżącej rozmowy; korzysta z podanych linków i PDF-ów.
 - AI może przygotować skan z ramką bez ręcznego rysowania jej w formularzu.
-- Zarówno dla nowego, jak i istniejącego miejsca formularz i karta pokazują na bieżąco wyraźnie oznaczone propozycje AI. Formularz jest tylko do odczytu podczas pracy AI.
-- Administrator może poprawić propozycję kolejnym poleceniem, zatwierdzić ją albo odrzucić. Dopiero zatwierdzona i poprawnie zapisana propozycja zmienia szkic; odrzucenie pozostawia go bez zmian.
-- Przed pracą AI ręczne zmiany są zapisane; błąd zapisu jest zgłaszany. Ostatni zapis wspólnego szkicu wygrywa.
-- Poza trybem propozycji podgląd pokazuje zapisany szkic; w trybie propozycji pokazuje także oznaczone niezatwierdzone zmiany. Publikacja jest osobną akcją, a wersję opublikowaną można przywrócić.
+- Agent zaczyna od razu na nowym pustym szkicu. Przy uzupełnionym szkicu opowiada krótko o zamierzonych zmianach i czeka na zgodę. Rozumie częściową zgodę opisaną w rozmowie.
+- Formularz jest tylko do odczytu podczas aktywnej pracy AI. Formularz i podgląd pokazują zapisane zmiany.
+- Przed pracą AI ręczne zmiany są zapisane, a błąd zapisu jest zgłaszany. Ostatni zapis wspólnego szkicu wygrywa.
+- Po każdej odpowiedzi AI panel pokazuje szacowany koszt odpowiedzi i łączny szacunek rozmowy.
+- Publikacja jest osobną akcją administratora, a wersję opublikowaną można przywrócić.
 - Błędy odczytu, pracy AI, zapisu i publikacji są czytelne i nie są przedstawiane jako powodzenie.
 
 ## Kierunek technologiczny agenta
