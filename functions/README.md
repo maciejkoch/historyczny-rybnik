@@ -13,3 +13,5 @@ Publiczny kontrakt miejsca używa udokumentowanego zakresu, wzmianek oraz odręb
 Upload materiału wymaga administratora oraz App Check we wdrożonej funkcji; lokalny backend zachowuje wyjątek SECURITY. Backend przyjmuje JPEG, PNG lub WebP do 8 MiB, dekoduje obraz, tworzy WebP i miniaturę, oblicza sumy i zapisuje obie wersje do publicznej ścieżki Storage. Pliki nie są usuwane przy odłączaniu od szkicu; sprzątanie pozostałości jest osobnym zadaniem. Lokalna tożsamość operatora wymaga zapisu do bucketa dev.
 
 `src/creator-ai.mjs` obsługuje rozmowę z Gemini 3.5 Flash-Lite przez Genkit. Lokalna funkcja używa tej samej tożsamości operatora co pozostałe operacje, z dodatkowym dostępem do modelu w projekcie dev. Agent aktualizuje tylko bieżący szkic i przesyła potwierdzone zapisy oraz szacunek kosztu. Funkcja callable zachowuje Auth, rolę administratora i App Check. Przed wdrożeniem zweryfikuj IAM i zakończ ocenę zależności opisaną w TECHNICAL.
+
+Opcjonalne polecenie `npm run creator:local -- --firebase-cli --genkit-metrics` eksportuje metryki Genkit do Google Cloud Monitoring. Wymaga dostępu operatora do zapisu metryk. Logi i ślady nie są eksportowane.

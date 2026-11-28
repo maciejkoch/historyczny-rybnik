@@ -35,13 +35,24 @@ if (
 const projectId = 'historyczny-rybnik';
 const options = { projectId, databaseId: 'places-dev' };
 let storageAuthClient;
+let metricsCredentials;
+const metrics = process.argv.includes('--genkit-metrics');
 if (process.argv.includes('--firebase-cli')) {
   const requireRoot = createRequire(new URL('../../package.json', import.meta.url));
   const { getGlobalDefaultAccount } = requireRoot('firebase-tools/lib/auth');
   const { clientId, clientSecret } = requireRoot('firebase-tools/lib/api');
   const account = getGlobalDefaultAccount();
   if (!account) throw new Error('Sign in with firebase login first');
-  const authClient = new OAuth2Client({ clientId: clientId(), clientSecret: clientSecret() });
+  const oauth = { clientId: clientId(), clientSecret: clientSecret() };
+  const authClient = new OAuth2Client(oauth);
+  if (metrics) {
+    metricsCredentials = {
+      type: 'authorized_user',
+      client_id: oauth.clientId,
+      client_secret: oauth.clientSecret,
+      refresh_token: account.tokens.refresh_token,
+    };
+  }
   authClient.setCredentials({ refresh_token: account.tokens.refresh_token });
   storageAuthClient = authClient;
   options.auth = new GoogleAuth({ authClient, projectId });
@@ -72,7 +83,12 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: '12mb' }));
+if (metrics) {
+  const { enableLocalCreatorMetrics } = await import('./creator-local-metrics.mjs');
+  await enableLocalCreatorMetrics(projectId, metricsCredentials);
+}
 const runAi = createCreatorAi({
+  metrics,
   authClient: storageAuthClient,
   checkAccess: requireCreatorIdentity,
 });
@@ -153,5 +169,8 @@ for (const [name, handler] of Object.entries(handlers)) {
   });
 }
 app.listen(5002, '127.0.0.1', () =>
-  console.log('Local creator API: 127.0.0.1:5002; database: places-dev'),
+  console.log(
+    'Local creator API: 127.0.0.1:5002; database: places-dev' +
+      (metrics ? '; Genkit metrics export enabled' : ''),
+  ),
 );

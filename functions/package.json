@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "@genkit-ai/google-cloud": "1.44.0",
     "@genkit-ai/google-genai": "1.44.0",
     "@google-cloud/firestore": "9.4.0",
     "@google-cloud/storage": "^9.0.0",

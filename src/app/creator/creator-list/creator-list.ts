@@ -58,7 +58,7 @@ import { MARKER_CATEGORIES, markerIcon } from '../../atlas-map/place-markers';
           @for (item of filtered(); track item.id) {
             <li>
               <a
-                class="flex items-center gap-4 rounded-box px-2 py-4 hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-primary"
+                class="flex items-center gap-4 rounded-box px-2 py-4 hover:bg-base-200"
                 [routerLink]="['/kreator', item.id]"
               >
                 <img
