@@ -6,7 +6,7 @@
 
 ## Kierunek po ustaleniach z 28 listopada 2026
 
-- Plan zakłada **Genkit** i pakiet `@genkit-ai/google-genai` po stronie backendu Node.js/Firebase Functions. Model startowy wybrany do prototypu to **Gemini 3.5 Flash-Lite** w Google Cloud. Benchmark innych modeli odłożono na później.
+- Plan zakłada **Genkit** i pakiet `@genkit-ai/google-genai` po stronie backendu Node.js/Firebase Functions. Model startowy wybrany do prototypu to **Gemini 3.5 Flash-Lite** w Google Cloud. Porównanie modeli jest częścią [końcowego przeglądu architektury](podzial-zadan.md#11-przegląd-architektury-kosztu-i-skuteczności-agenta).
 - Jeden główny agent zna kontekst Historycznego Rybnika i model miejsca, korzysta z bieżącej rozmowy oraz aktualnego szkicu. Reaguje na wyniki narzędzi i może wykonywać wiele kroków model → narzędzie → model. Pętla ma ograniczenia czasu, liczby kroków i zużycia; jej samo istnienie nie gwarantuje jakości wyniku.
 - Stałe instrukcje utrzymujemy z aplikacją; administrator może zmieniać dodatkowe wspólne wskazówki bez wydania. Instrukcja systemowa określa, kiedy agent uzyskuje zgodę i jak interpretuje odpowiedź administratora. Backend egzekwuje dostęp do operacji i waliduje dane niezależnie od modelu.
 - Historia rozmowy działa podczas bieżącej sesji, ale nie jest trwale zapisywana w MVP. PDF-y pozostają przypisane do szkicu. Sposób przekazywania kontekstu, okres życia danych tymczasowych i ich usuwanie wymagają projektu.
@@ -33,6 +33,8 @@ AI może wskazać prostokąt fragmentu, zaś deterministyczny kod przygotowuje p
 Od fazy 6 backend zlicza zużycie raportowane przez model we wszystkich wywołaniach składających się na odpowiedź, także między krokami korzystającymi z narzędzi. Przelicza je na szacowany koszt według stawek wybranego modelu i konfiguracji. Panel po każdej odpowiedzi pokazuje jej koszt i sumę otwartej rozmowy. Jeśli metadane są niepełne, panel wskazuje brak pełnego szacunku. Google Cloud Billing dostarcza rzeczywiste rozliczenie. Szacunek w panelu dotyczy wywołań modelu, a Functions, Storage i ewentualny OCR rozlicza się osobno. [Cennik Google Cloud](https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing).
 
 W fazie 6 pętla agenta podlega limitom zasobów, m.in. czasu, liczby kroków oraz rozmiaru wejścia i wyjścia. Konfigurowalny limit kosztu zadania i prezentację jego stanu opisuje zadanie 10. [Google Cloud — budżety](https://docs.cloud.google.com/billing/docs/how-to/budgets).
+
+Zadanie 11 porówna koszt i skuteczność całego procesu, w tym zarządzanie kontekstem, dobór modelu, pętlę narzędzi i przetwarzanie źródeł. Decyzję o osobnym cache oprzemy na zmierzonym udziale tokenów z automatycznego cache i wpływie na koszt ukończonego zadania.
 
 ## Wyniki sprawdzenia środowiska — 24 listopada 2026
 

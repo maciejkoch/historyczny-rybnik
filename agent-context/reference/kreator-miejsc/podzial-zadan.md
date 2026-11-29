@@ -2,7 +2,7 @@
 
 > Plan prac, nie opis wdrożonej funkcji. Szczegóły zachowania i kryteria całości określają [wymagania](wymagania.md); [wstępna architektura](architektura-wstepna.md) opisuje kierunek techniczny i wyniki wcześniejszych prób.
 
-Zadania 1–5 tworzą kompletny ręczny przepływ pracy z miejscem. Zadania 6–10 dodają AI i odbiór całego MVP. W każdym zadaniu należy uwzględnić odpowiednie zabezpieczenia, walidację i testy, także odmowę dostępu i obsługę błędów. Odbiór implementacji jest lokalny, na rzeczywistej bazie Firebase `places-dev`; wdrożenie wymaga osobnego zlecenia. Dla wspólnych szkiców ostatni zapis wygrywa, bez wersjonowania i wykrywania konfliktów edycji.
+Zadania 1–5 tworzą kompletny ręczny przepływ pracy z miejscem. Zadania 6–10 dodają AI i odbiór całego MVP. Ostatnia faza 11 obejmuje przegląd i optymalizację działającego kreatora. W każdym zadaniu należy uwzględnić odpowiednie zabezpieczenia, walidację i testy, także odmowę dostępu i obsługę błędów. Odbiór implementacji jest lokalny, na rzeczywistej bazie Firebase `places-dev`; wdrożenie wymaga osobnego zlecenia. Dla wspólnych szkiców ostatni zapis wygrywa, bez wersjonowania i wykrywania konfliktów edycji.
 
 ## 1. Lista miejsc i podstawy szkiców
 
@@ -64,6 +64,16 @@ Konfigurowalny limit kosztu z domyślną wartością **1 USD na zadanie**, preze
 
 **Odbiór:** przechodzi lokalny scenariusz od utworzenia szkicu przez źródła i edycję agenta po publikację w bazie dev. Osobno sprawdzono odrzucenie, edycję istniejącego miejsca, przywrócenie oraz usuwanie szkicu.
 
+## 11. Przegląd architektury, kosztu i skuteczności agenta
+
+Po odbiorze fazy 10 mierzymy działający kreator na powtarzalnych scenariuszach. Zestaw obejmuje pusty i uzupełniony szkic, doprecyzowanie lub odrzucenie propozycji, dłuższą rozmowę, niedostępny link oraz odczyt wzmianki i przygotowanie ramki na reprezentatywnym skanie. Dla każdego scenariusza opisujemy oczekiwany wynik przed pomiarem.
+
+- **Skuteczność.** Mierzymy odsetek poprawnie ukończonych zadań, zgodność ze źródłami i zakresem zgody, kompletność zapisów oraz liczbę poprawek administratora. Porównujemy działanie przy brakujących lub niejednoznacznych danych, błędach usług i zerwaniu połączenia.
+- **Koszt i czas.** Mierzymy koszt ukończonego zadania, zużycie tokenów, liczbę wywołań modelu i ponowień, czas do pierwszej użytecznej odpowiedzi oraz czas do zakończenia. Oddzielnie uwzględniamy przetwarzanie źródeł i skanów, Functions, Firestore, Storage i monitoring. Porównujemy szacunki z dostępnymi danymi rozliczeniowymi.
+- **Architektura.** Oceniamy wybór modelu, podział pracy między model a zwykły kod, pętlę narzędzi, sposób pobierania źródeł, zapisy i odzyskiwanie stanu. Porównujemy obecną historię rozmowy z budżetem kontekstu i zachowywaniem ważnych ustaleń, w tym dokładnej treści propozycji oczekującej na zgodę. Sprawdzamy rzeczywisty udział tokenów z cache i wartość stabilnego początku żądania, zanim rozważymy osobny cache. Uwzględniamy granice dostępu, prywatność danych i utrzymanie rozwiązania.
+
+**Odbiór:** zapisujemy wyniki wersji wyjściowej i wybranych wariantów na tym samym zestawie zadań. Wprowadzamy usprawnienia uzasadnione pomiarem, ponawiamy pomiary i dokumentujemy decyzje. Sprawdzamy, czy zysk kosztu lub czasu zachowuje uzgodnioną jakość redakcyjną i zasady bezpieczeństwa.
+
 ## Kolejność i zależności
 
-Zadania 1–5 realizujemy w kolejności listy. Zadanie 6 korzysta ze szkicu, edytora i podglądu; zadanie 7 rozszerza agenta o źródła. Zadanie 8 zależy od obsługi materiałów z zadania 3 i dokumentów z zadania 7. Zadanie 9 można realizować równolegle z pracami nad agentem. Zadanie 10 weryfikuje całość. Limity potrzebne do bezpiecznego uruchomienia agenta muszą powstać wraz z nim; zadanie 10 domyka ich prezentację i odbiór.
+Zadania 1–5 realizujemy w kolejności listy. Zadanie 6 korzysta ze szkicu, edytora i podglądu; zadanie 7 rozszerza agenta o źródła. Zadanie 8 zależy od obsługi materiałów z zadania 3 i dokumentów z zadania 7. Zadanie 9 można realizować równolegle z pracami nad agentem. Zadanie 10 weryfikuje całość. Limity potrzebne do bezpiecznego uruchomienia agenta muszą powstać wraz z nim; zadanie 10 domyka ich prezentację i odbiór. Zadanie 11 następuje po odbiorze fazy 10 i wykorzystuje działającą wersję jako punkt odniesienia.
