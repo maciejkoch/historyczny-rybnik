@@ -24,7 +24,7 @@ Przed pracą AI interfejs kończy zapis ręcznych zmian. Podczas przetwarzania f
 
 ## Dokumenty, linki i materiały
 
-PDF w prywatnym Storage nie musi być w całości zwracany modelowi. Narzędzia mogą udostępniać metadane, wyszukiwanie w warstwie tekstowej, odczyt wybranych stron i renderowanie strony. Gdy brak strony lub tekstu, OCR albo szersza analiza może wymagać przetworzenia całego dokumentu; należy przedstawić postęp i ograniczyć zasoby. W przypadku niedostępnego linku agent ma wskazać, którego źródła faktycznie nie odczytano.
+W fazie 7 agent dobiera prywatne źródło bieżącego miejsca. Backend przekazuje cały wybrany plik w granicach limitu do osobnego wywołania Gemini. Agent otrzymuje istotne wyniki i numery stron. Stałe instrukcje i identyczny plik poprzedzają pytanie w kolejnym wywołaniu, co pozwala mierzyć automatyczny cache. [Faza 11](podzial-zadan.md#11-przegląd-architektury-kosztu-i-skuteczności-agenta) porówna ten wariant z ekstrakcją warstwy tekstowej i OCR. Odczyt linków jest odłożony.
 
 AI może wskazać prostokąt fragmentu, zaś deterministyczny kod przygotowuje pełną stronę z ramką i miniaturę. Jakość współrzędnych na przedwojennych gazetach pozostaje do sprawdzenia; użytkownik ogląda propozycję. Rozdzielenie pliku źródłowego, tymczasowego obrazu i publicznej galerii oraz ich cykl życia wymagają szczegółowego projektu. Osoba dodająca materiał odpowiada za prawo do jego udostępnienia, a stan praw nie blokuje dodania ani wyświetlenia.
 

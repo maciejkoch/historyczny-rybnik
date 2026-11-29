@@ -14,8 +14,21 @@ export const aiChatRequestSchema = creatorIdRequestSchema.extend({
     )
     .max(AI_HISTORY_LIMIT),
 });
+export const aiSourceEventSchema = z.strictObject({
+  type: z.literal('source'),
+  text: z.string().min(1).max(500),
+  usage: z
+    .strictObject({
+      inputTokens: z.int().nonnegative().nullable(),
+      cachedInputTokens: z.int().nonnegative().nullable(),
+      elapsedMs: z.int().nonnegative(),
+      costUsd: z.number().nonnegative().nullable(),
+    })
+    .optional(),
+});
 export const aiChatEventSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('progress'), text: z.string() }),
+  aiSourceEventSchema,
   z.strictObject({ type: z.literal('saved'), data: draftDataSchema }),
 ]);
 export const aiChatReplySchema = z.strictObject({

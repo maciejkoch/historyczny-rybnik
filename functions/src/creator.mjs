@@ -2,6 +2,12 @@ import { isDeepStrictEqual } from 'node:util';
 import { FieldValue, GeoPoint } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { requireApp } from './service.mjs';
+import {
+  availableSourceSet,
+  deleteSourceFile,
+  sourceRegistry,
+  uploadInProgress,
+} from './creator-source-registry.mjs';
 import { publicationCandidate, validatePublication } from './contracts/publication.mjs';
 import {
   creatorEmptyRequestSchema,
@@ -131,19 +137,51 @@ export async function openCreatorDraft(db, request, checkAccess = authorizeCreat
   if (!saved.exists) throw new HttpsError('not-found', 'Draft unavailable');
   return draftDto(saved);
 }
-export async function deleteCreatorDraft(db, request, checkAccess = authorizeCreator) {
+export async function deleteCreatorDraft(db, request, checkAccess = authorizeCreator, bucket) {
   checkAccess(request);
   const { id } = validate(creatorIdRequestSchema, request.data);
-  const ref = db.collection('placeDrafts').doc(id),
-    place = db.collection('places').doc(id);
-  await db.runTransaction(async (tx) => {
-    const [draft, published] = await Promise.all([tx.get(ref), tx.get(place)]);
+  const ref = db.collection('placeDrafts').doc(id);
+  const place = db.collection('places').doc(id);
+  const sources = sourceRegistry(db, id);
+  const removeDraft = (tx, published) => {
+    if (published.exists) tx.delete(place);
+    tx.delete(ref);
+    tx.delete(sources);
+  };
+  const entries = await db.runTransaction(async (tx) => {
+    const [draft, published, snapshot] = await Promise.all([
+      tx.get(ref),
+      tx.get(place),
+      tx.get(sources),
+    ]);
     if (!draft.exists) throw new HttpsError('not-found', 'Draft unavailable');
     if (published.exists && published.data().published === true)
       throw new HttpsError('failed-precondition', 'Place cannot be deleted');
-    if (published.exists) tx.delete(place);
-    tx.delete(ref);
+    const entries = snapshot.data()?.entries ?? [];
+    if (entries.length === 0) {
+      removeDraft(tx, published);
+      return [];
+    }
+    if (entries.some(uploadInProgress))
+      throw new HttpsError('failed-precondition', 'Poczekaj na zakończenie przesyłania źródeł.');
+    if (!bucket) throw new HttpsError('unavailable', 'Usuwanie źródeł jest niedostępne.');
+    tx.set(sources, { deleting: true, entries });
+    return entries;
   });
+  if (entries.length) {
+    for (const entry of entries) await deleteSourceFile(bucket, id, entry);
+    await db.runTransaction(async (tx) => {
+      const [draft, published, snapshot] = await Promise.all([
+        tx.get(ref),
+        tx.get(place),
+        tx.get(sources),
+      ]);
+      if (!draft.exists) return;
+      if (!snapshot.data()?.deleting || published.data()?.published === true)
+        throw new HttpsError('failed-precondition', 'Nie można dokończyć usuwania szkicu.');
+      removeDraft(tx, published);
+    });
+  }
   return { ok: true };
 }
 
@@ -235,7 +273,12 @@ export async function publishCreatorDraft(db, request, checkAccess = authorizeCr
   const draftRef = db.collection('placeDrafts').doc(id);
   const placeRef = db.collection('places').doc(id);
   return db.runTransaction(async (tx) => {
-    const [draft, current] = await Promise.all([tx.get(draftRef), tx.get(placeRef)]);
+    const [draft, current, sources] = await Promise.all([
+      tx.get(draftRef),
+      tx.get(placeRef),
+      tx.get(sourceRegistry(db, id)),
+    ]);
+    availableSourceSet(sources);
     if (!draft.exists) throw new HttpsError('not-found', 'Draft unavailable');
     if (!isDeepStrictEqual(data(draft.data()), expected))
       throw new HttpsError('failed-precondition', 'Draft changed');

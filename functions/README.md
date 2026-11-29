@@ -14,4 +14,6 @@ Upload materiału wymaga administratora oraz App Check we wdrożonej funkcji; lo
 
 `src/creator-ai.mjs` obsługuje rozmowę z Gemini 3.5 Flash-Lite przez natywną pętlę Genkit. Prośba o zgodę kończy bieżącą turę przez przerwanie Genkit. Lokalna funkcja używa tej samej tożsamości operatora co pozostałe operacje, z dodatkowym dostępem do modelu w projekcie dev. Agent aktualizuje tylko bieżący szkic i przesyła potwierdzone zapisy oraz szacunek kosztu. Funkcja callable zachowuje Auth, rolę administratora i App Check. Przed wdrożeniem zweryfikuj IAM i zakończ ocenę zależności opisaną w TECHNICAL.
 
+Prywatne źródła agenta obsługuje `src/creator-source.mjs`: PDF do 20 MiB i 500 stron, JPEG, PNG lub WebP do 8 MiB, maksymalnie 20 plików na miejsce. Pliki są w prywatnej ścieżce bucketa dev, a metadane w `creatorSourceSets`. Usunięcie nowego szkicu sprząta pliki i metadane. Agent może przekazać wybrany oryginalny PDF lub obraz do Gemini i otrzymuje wyniki z numerami stron i informacją o problemach z odczytem. Backend raportuje zużycie, w tym tokeny odzyskane z automatycznego cache. Szczegóły limitów i dostępu znajdują się w TECHNICAL.
+
 Opcjonalne polecenie `npm run creator:local -- --firebase-cli --genkit-metrics` eksportuje metryki Genkit do Google Cloud Monitoring. Wymaga dostępu operatora do zapisu metryk. Logi i ślady nie są eksportowane.

@@ -4,6 +4,13 @@ import { createRequire } from 'node:module';
 import { Firestore } from '@google-cloud/firestore';
 import { GoogleAuth, OAuth2Client } from 'google-auth-library';
 import { Storage } from '@google-cloud/storage';
+import { creatorSourceBucket } from './creator-source-registry.mjs';
+import {
+  listCreatorSources,
+  openCreatorSources,
+  removeCreatorSource,
+  uploadCreatorSource,
+} from './creator-source.mjs';
 import { uploadCreatorMaterial } from './creator-material.mjs';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -21,6 +28,7 @@ import {
 } from './creator.mjs';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { createCreatorAi } from './creator-ai.mjs';
+import { SOURCE_MAX_REQUEST_BYTES } from './contracts/creator-source.mjs';
 import { authenticateLocal } from './creator-local-auth.mjs';
 if (
   process.env.FIRESTORE_EMULATOR_HOST ||
@@ -63,6 +71,7 @@ const storage = new Storage({
   ...(storageAuthClient ? { authClient: storageAuthClient } : {}),
 });
 const bucket = storage.bucket('historyczny-rybnik-dev-files');
+const sourceBucket = creatorSourceBucket(storageAuthClient);
 const auth = getAuth(initializeApp({ projectId }));
 const app = express();
 app.use((req, res, next) => {
@@ -82,7 +91,8 @@ app.use((req, res, next) => {
   if (req.method === 'OPTIONS') return res.status(204).end();
   next();
 });
-app.use(express.json({ limit: '12mb' }));
+const parseCreatorRequest = express.json({ limit: '12mb' });
+const parseSourceUpload = express.json({ limit: SOURCE_MAX_REQUEST_BYTES });
 if (metrics) {
   const { enableLocalCreatorMetrics } = await import('./creator-local-metrics.mjs');
   await enableLocalCreatorMetrics(projectId, metricsCredentials);
@@ -98,7 +108,13 @@ const handlers = {
   placesDevCreatorList: listCreatorPlaces,
   placesDevCreatorCreate: createCreatorDraft,
   placesDevCreatorOpen: openCreatorDraft,
-  placesDevCreatorDelete: deleteCreatorDraft,
+  placesDevCreatorDelete: (db, request, check) =>
+    deleteCreatorDraft(db, request, check, sourceBucket),
+  placesDevCreatorSourceList: listCreatorSources,
+  placesDevCreatorSourceUpload: (db, request, check) =>
+    uploadCreatorSource(db, sourceBucket, request, check),
+  placesDevCreatorSourceRemove: (db, request, check) =>
+    removeCreatorSource(db, sourceBucket, request, check),
   placesDevCreatorSave: saveCreatorDraft,
   placesDevCreatorPublish: publishCreatorDraft,
   placesDevCreatorValidate: validateCreatorPublication,
@@ -107,7 +123,8 @@ const handlers = {
   placesDevCreatorUpload: (db, request) => uploadCreatorMaterial(db, bucket, request, true),
 };
 for (const [name, handler] of Object.entries(handlers)) {
-  app.post('/historyczny-rybnik/europe-central2/' + name, async (req, res) => {
+  const parser = name === 'placesDevCreatorSourceUpload' ? parseSourceUpload : parseCreatorRequest;
+  app.post('/historyczny-rybnik/europe-central2/' + name, parser, async (req, res) => {
     const streaming = handler === runAi && req.get('accept') === 'text/event-stream';
     const send = (body) => res.write('data: ' + JSON.stringify(body) + '\n\n');
     if (streaming) res.set('Content-Type', 'text/event-stream');
@@ -127,6 +144,7 @@ for (const [name, handler] of Object.entries(handlers)) {
             request,
             (event) => streaming && send({ message: event }),
             controller.signal,
+            (id) => openCreatorSources(db, sourceBucket, id),
           );
           if (res.destroyed) return;
           if (streaming) {
@@ -168,6 +186,10 @@ for (const [name, handler] of Object.entries(handlers)) {
     }
   });
 }
+app.use((error, _req, res, next) => {
+  if (error.type !== 'entity.too.large') return next(error);
+  res.status(413).json({ error: { status: 'INVALID_ARGUMENT', message: 'Plik jest za duży.' } });
+});
 app.listen(5002, '127.0.0.1', () =>
   console.log(
     'Local creator API: 127.0.0.1:5002; database: places-dev' +

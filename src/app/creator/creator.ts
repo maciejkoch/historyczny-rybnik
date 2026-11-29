@@ -10,11 +10,20 @@ import {
   aiChatReplySchema,
   aiChatRequestSchema,
 } from '../../../functions/src/contracts/creator-ai.mjs';
+import {
+  SOURCE_MAX_IMAGE_BYTES,
+  SOURCE_MAX_PDF_BYTES,
+  sourceManagementListSchema,
+  sourceMetadataSchema,
+} from '../../../functions/src/contracts/creator-source.mjs';
 import { FIREBASE_DEV } from '../places/runtime-config';
 
 export type CreatorItem = z.infer<typeof creatorListResponseSchema>['places'][number];
 export type CreatorDraft = z.infer<typeof draftResponseSchema>;
+export type CreatorSource = z.infer<typeof sourceManagementListSchema>[number];
 type AiRequest = z.infer<typeof aiChatRequestSchema>;
+class CreatorSourceRequestError extends Error {}
+
 type AiEvent = z.infer<typeof aiChatEventSchema>;
 @Injectable({ providedIn: 'root' })
 export class Creator {
@@ -22,7 +31,7 @@ export class Creator {
     typeof window !== 'undefined' &&
     window.location.hostname === 'localhost' &&
     ['4200', '4300'].includes(window.location.port);
-  private async call(name: string, data: object): Promise<unknown> {
+  private async call(name: string, data: object, sourceRequest = false): Promise<unknown> {
     if (this.local) {
       const [{ getApp }, { getAuth }] = await Promise.all([
         import('firebase/app'),
@@ -39,7 +48,16 @@ export class Creator {
           body: JSON.stringify({ data }),
         },
       );
-      if (!response.ok) throw new Error('Creator request failed');
+      if (!response.ok) {
+        const body = sourceRequest ? await response.json().catch(() => null) : null;
+        const error = body?.error;
+        if (
+          error &&
+          ['INVALID_ARGUMENT', 'FAILED_PRECONDITION', 'RESOURCE_EXHAUSTED'].includes(error.status)
+        )
+          throw new CreatorSourceRequestError(error.message);
+        throw new Error('Creator request failed');
+      }
       return (await response.json()).result;
     }
     const { functions, httpsCallable } = await this.functions();
@@ -144,12 +162,62 @@ export class Creator {
   }
   async upload(id: string, file: File): Promise<z.infer<typeof draftMaterialSchema>> {
     if (file.size > 8 * 1024 * 1024) throw new Error('Plik jest za duży');
+    return draftMaterialSchema.parse(
+      await this.call('placesDevCreatorUpload', { id, content: await this.encodeFile(file) }),
+    );
+  }
+
+  async listSources(id: string): Promise<CreatorSource[]> {
+    return sourceManagementListSchema.parse(await this.call('placesDevCreatorSourceList', { id }));
+  }
+
+  async uploadSource(id: string, sourceId: string, file: File): Promise<CreatorSource> {
+    const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+    if (!file.size) throw new Error('Plik jest pusty.');
+    if (file.size > (pdf ? SOURCE_MAX_PDF_BYTES : SOURCE_MAX_IMAGE_BYTES))
+      throw new Error(
+        pdf ? 'PDF może mieć maksymalnie 20 MiB.' : 'Obraz może mieć maksymalnie 8 MiB.',
+      );
+    try {
+      const metadata = sourceMetadataSchema.parse(
+        await this.call(
+          'placesDevCreatorSourceUpload',
+          {
+            id,
+            sourceId,
+            name: file.name,
+            content: await this.encodeFile(file),
+          },
+          true,
+        ),
+      );
+      return { ...metadata, status: 'ready' };
+    } catch (error) {
+      if (error instanceof Error) {
+        const code = 'code' in error ? error.code : undefined;
+        if (
+          code === 'functions/invalid-argument' ||
+          code === 'functions/failed-precondition' ||
+          code === 'functions/resource-exhausted' ||
+          error instanceof CreatorSourceRequestError
+        )
+          throw error;
+      }
+      throw new Error('Przesyłanie nie powiodło się. Spróbuj ponownie.');
+    }
+  }
+
+  async removeSource(id: string, sourceId: string): Promise<void> {
+    z.strictObject({ ok: z.literal(true) }).parse(
+      await this.call('placesDevCreatorSourceRemove', { id, sourceId }),
+    );
+  }
+
+  private async encodeFile(file: File): Promise<string> {
     const bytes = new Uint8Array(await file.arrayBuffer());
     let binary = '';
     for (let i = 0; i < bytes.length; i += 32768)
       binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
-    return draftMaterialSchema.parse(
-      await this.call('placesDevCreatorUpload', { id, content: btoa(binary) }),
-    );
+    return btoa(binary);
   }
 }
