@@ -19,6 +19,8 @@ import {
   unpublishCreatorPlace,
   requireCreatorIdentity,
 } from './creator.mjs';
+import { HttpsError } from 'firebase-functions/v2/https';
+import { createCreatorAi } from './creator-ai.mjs';
 import { authenticateLocal } from './creator-local-auth.mjs';
 if (
   process.env.FIRESTORE_EMULATOR_HOST ||
@@ -33,13 +35,24 @@ if (
 const projectId = 'historyczny-rybnik';
 const options = { projectId, databaseId: 'places-dev' };
 let storageAuthClient;
+let metricsCredentials;
+const metrics = process.argv.includes('--genkit-metrics');
 if (process.argv.includes('--firebase-cli')) {
   const requireRoot = createRequire(new URL('../../package.json', import.meta.url));
   const { getGlobalDefaultAccount } = requireRoot('firebase-tools/lib/auth');
   const { clientId, clientSecret } = requireRoot('firebase-tools/lib/api');
   const account = getGlobalDefaultAccount();
   if (!account) throw new Error('Sign in with firebase login first');
-  const authClient = new OAuth2Client({ clientId: clientId(), clientSecret: clientSecret() });
+  const oauth = { clientId: clientId(), clientSecret: clientSecret() };
+  const authClient = new OAuth2Client(oauth);
+  if (metrics) {
+    metricsCredentials = {
+      type: 'authorized_user',
+      client_id: oauth.clientId,
+      client_secret: oauth.clientSecret,
+      refresh_token: account.tokens.refresh_token,
+    };
+  }
   authClient.setCredentials({ refresh_token: account.tokens.refresh_token });
   storageAuthClient = authClient;
   options.auth = new GoogleAuth({ authClient, projectId });
@@ -70,7 +83,18 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: '12mb' }));
+if (metrics) {
+  const { enableLocalCreatorMetrics } = await import('./creator-local-metrics.mjs');
+  await enableLocalCreatorMetrics(projectId, metricsCredentials);
+}
+const runAi = createCreatorAi({
+  metrics,
+  authClient: storageAuthClient,
+  checkAccess: requireCreatorIdentity,
+});
+let runningAi = false;
 const handlers = {
+  placesDevCreatorAi: runAi,
   placesDevCreatorList: listCreatorPlaces,
   placesDevCreatorCreate: createCreatorDraft,
   placesDevCreatorOpen: openCreatorDraft,
@@ -84,13 +108,39 @@ const handlers = {
 };
 for (const [name, handler] of Object.entries(handlers)) {
   app.post('/historyczny-rybnik/europe-central2/' + name, async (req, res) => {
+    const streaming = handler === runAi && req.get('accept') === 'text/event-stream';
+    const send = (body) => res.write('data: ' + JSON.stringify(body) + '\n\n');
+    if (streaming) res.set('Content-Type', 'text/event-stream');
     try {
       const identity = await authenticateLocal(req.get('authorization'), (token) =>
         auth.verifyIdToken(token),
       );
-      res.json({
-        result: await handler(db, { data: req.body?.data, auth: identity }, requireCreatorIdentity),
-      });
+      const request = { data: req.body?.data, auth: identity };
+      if (handler === runAi) {
+        if (runningAi) throw new HttpsError('resource-exhausted', 'AI już pracuje.');
+        runningAi = true;
+        const controller = new AbortController();
+        res.once('close', () => controller.abort());
+        try {
+          const result = await runAi(
+            db,
+            request,
+            (event) => streaming && send({ message: event }),
+            controller.signal,
+          );
+          if (res.destroyed) return;
+          if (streaming) {
+            send({ result });
+            res.end();
+          } else {
+            res.json({ result });
+          }
+        } finally {
+          runningAi = false;
+        }
+      } else {
+        res.json({ result: await handler(db, request, requireCreatorIdentity) });
+      }
     } catch (error) {
       const codes = {
         unauthenticated: [401, 'UNAUTHENTICATED'],
@@ -98,18 +148,29 @@ for (const [name, handler] of Object.entries(handlers)) {
         'invalid-argument': [400, 'INVALID_ARGUMENT'],
         'not-found': [404, 'NOT_FOUND'],
         'failed-precondition': [400, 'FAILED_PRECONDITION'],
+        unavailable: [503, 'UNAVAILABLE'],
         'resource-exhausted': [429, 'RESOURCE_EXHAUSTED'],
       };
       const [status, code] = codes[error.code] ?? [500, 'INTERNAL'];
-      res.status(status).json({
+      const body = {
         error: {
           status: code,
           message: status === 500 ? 'Operacja nie powiodła się.' : error.message,
         },
-      });
+      };
+      if (res.destroyed) return;
+      if (streaming) {
+        send(body);
+        res.end();
+      } else {
+        res.status(status).json(body);
+      }
     }
   });
 }
 app.listen(5002, '127.0.0.1', () =>
-  console.log('Local creator API: 127.0.0.1:5002; database: places-dev'),
+  console.log(
+    'Local creator API: 127.0.0.1:5002; database: places-dev' +
+      (metrics ? '; Genkit metrics export enabled' : ''),
+  ),
 );

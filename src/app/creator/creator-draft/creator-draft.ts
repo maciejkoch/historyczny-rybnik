@@ -1,14 +1,18 @@
 import {
   afterNextRender,
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
+  ElementRef,
   effect,
   inject,
   signal,
   viewChild,
 } from '@angular/core';
+import { DecimalPipe } from '@angular/common';
+import { Marked } from 'marked';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { PanelLayout } from '../../atlas/panel-layout';
 import { PortalHeader } from '../../layout/portal-header/portal-header';
@@ -21,10 +25,46 @@ import { draftPreview } from './draft-preview';
 import { PublicPlaces } from '../../places/public-places';
 import type { Place } from '../../places/place';
 import { validatePublication } from '../../../../functions/src/contracts/publication.mjs';
+import {
+  AI_HISTORY_LIMIT,
+  AI_MESSAGE_LIMIT,
+} from '../../../../functions/src/contracts/creator-ai.mjs';
+
+type ChatMessage =
+  | { role: 'user'; text: string }
+  | { role: 'model'; text: string; html: string; costUsd: number; costComplete: boolean };
+
+function escapeChatText(text: string): string {
+  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
+const chatMarkdown = new Marked({
+  breaks: true,
+  renderer: {
+    html: ({ text }) => escapeChatText(text),
+    image: ({ text }) => escapeChatText(text),
+  },
+});
+
+function renderChatMarkdown(text: string): string {
+  try {
+    return chatMarkdown.parse(text, { async: false });
+  } catch {
+    return escapeChatText(text).replaceAll('\n', '<br>');
+  }
+}
 @Component({
   selector: 'app-creator-draft',
   host: { class: 'flex h-dvh flex-col' },
-  imports: [RouterLink, PanelLayout, PortalHeader, DraftForm, ConfirmDialog, PlaceDetailsPanel],
+  imports: [
+    RouterLink,
+    PanelLayout,
+    PortalHeader,
+    DraftForm,
+    ConfirmDialog,
+    PlaceDetailsPanel,
+    DecimalPipe,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
     .creator-separator {
@@ -48,8 +88,8 @@ import { validatePublication } from '../../../../functions/src/contracts/publica
       background: var(--color-line);
     }
     .creator-separator:focus-visible {
-      outline: 2px solid var(--color-primary);
-      outline-offset: -2px;
+      outline: 1px solid var(--color-primary);
+      outline-offset: -1px;
     }
   `,
   template: ` <header appPortalHeader></header>
@@ -173,11 +213,101 @@ import { validatePublication } from '../../../../functions/src/contracts/publica
             [split]="true"
             [equalThirds]="true"
             preferenceKey="historyczny-rybnik.creator-ai.v1"
-            class="min-w-0 shrink-0 overflow-y-auto rounded-box border border-base-300 bg-base-100 p-5"
+            class="flex min-h-0 min-w-0 shrink-0 flex-col overflow-hidden rounded-box border border-base-300 bg-base-100"
             style="width: var(--panel-width)"
           >
-            <h2 class="text-xl font-semibold">AI</h2>
-            <p class="mt-3">Asystent pojawi się w kolejnym etapie.</p>
+            <h2 class="shrink-0 px-4 pt-4 text-xl font-semibold">AI</h2>
+            <div
+              #chatScroll
+              role="log"
+              aria-label="Rozmowa z AI"
+              class="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-4 py-3"
+            >
+              @for (turn of visibleChatMessages(); track $index) {
+                @if (turn.role === 'user') {
+                  <div class="chat chat-end">
+                    <p class="chat-header mb-1 text-xs font-semibold">Ty</p>
+                    <div
+                      class="chat-bubble chat-bubble-primary whitespace-pre-wrap [overflow-wrap:anywhere]"
+                    >
+                      {{ turn.text }}
+                    </div>
+                  </div>
+                } @else {
+                  <div class="chat chat-start">
+                    <p class="chat-header mb-1 text-xs font-semibold">AI</p>
+                    <div class="chat-bubble bg-base-200 text-base-content">
+                      <div
+                        class="space-y-2 [overflow-wrap:anywhere] [&_a]:underline [&_code]:rounded [&_code]:bg-base-300 [&_code]:px-1 [&_li]:my-1 [&_ol]:list-decimal [&_ol]:ps-5 [&_pre]:whitespace-pre-wrap [&_ul]:list-disc [&_ul]:ps-5"
+                        [innerHTML]="turn.html"
+                      ></div>
+                      <p class="mt-2 text-xs">
+                        Szacunek odpowiedzi: {{ turn.costUsd | number: '1.0-6' }} USD
+                        @if (!turn.costComplete) {
+                          (niepełne dane)
+                        }
+                      </p>
+                    </div>
+                  </div>
+                }
+              }
+              @if (chatProgress()) {
+                <p class="text-sm" role="status">{{ chatProgress() }}</p>
+              }
+              @if (chatError()) {
+                <p class="text-sm text-error" role="alert">{{ chatError() }}</p>
+              }
+            </div>
+            <div class="shrink-0 space-y-2 border-t border-base-300 bg-base-100 p-3">
+              @if (chatApproval()) {
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    [disabled]="chatBlocked()"
+                    (click)="sendAi('Zatwierdzam przedstawiony plan.')"
+                  >
+                    Zatwierdź
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-outline btn-sm"
+                    [disabled]="chatBlocked()"
+                    (click)="sendAi('Odrzucam przedstawiony plan.')"
+                  >
+                    Odrzuć
+                  </button>
+                </div>
+              }
+              <form class="flex items-end gap-2" (submit)="$event.preventDefault(); sendAi()">
+                <textarea
+                  class="textarea min-w-0 flex-1 resize-none"
+                  rows="2"
+                  aria-label="Polecenie dla AI"
+                  placeholder="Napisz do AI…"
+                  [value]="chatInput()"
+                  [maxLength]="chatMessageLimit"
+                  [readOnly]="chatBlocked()"
+                  (input)="chatInput.set($any($event.target).value)"
+                  (keydown)="onChatKeydown($event)"
+                ></textarea>
+                <button
+                  type="submit"
+                  class="btn btn-primary btn-sm"
+                  [disabled]="chatBlocked() || !chatInput().trim()"
+                >
+                  Wyślij
+                </button>
+              </form>
+              @if (chatHasCost()) {
+                <p class="text-xs">
+                  Szacunek rozmowy: {{ chatCost() | number: '1.0-6' }} USD
+                  @if (!chatCostComplete()) {
+                    (niepełne dane)
+                  }
+                </p>
+              }
+            </div>
           </section>
           <div
             class="creator-separator"
@@ -310,6 +440,32 @@ export class CreatorDraft {
   readonly placeStatus = signal<'draft' | 'modified' | 'published' | 'unknown'>('unknown');
   readonly formRevision = signal(0);
   readonly busy = signal(false);
+  readonly chatMessageLimit = AI_MESSAGE_LIMIT;
+  readonly chatInput = signal('');
+  readonly chatMessages = signal<ChatMessage[]>([]);
+  private readonly pendingChatMessage = signal<ChatMessage | null>(null);
+  private readonly chatScroll = viewChild<ElementRef<HTMLElement>>('chatScroll');
+  readonly visibleChatMessages = computed(() => {
+    const pending = this.pendingChatMessage();
+    return pending ? [...this.chatMessages(), pending] : this.chatMessages();
+  });
+  readonly chatApproval = signal(false);
+  readonly chatError = signal('');
+  readonly chatProgress = signal('');
+  readonly chatCost = computed(() =>
+    this.chatMessages().reduce(
+      (total, turn) => total + (turn.role === 'model' ? turn.costUsd : 0),
+      0,
+    ),
+  );
+  readonly chatHasCost = computed(() => this.chatMessages().some((turn) => turn.role === 'model'));
+  readonly chatCostComplete = computed(() =>
+    this.chatMessages().every((turn) => turn.role === 'user' || turn.costComplete),
+  );
+  readonly chatBlocked = computed(
+    () => this.busy() || !this.form()?.ready() || !!this.form()?.uploading(),
+  );
+  private chatController: AbortController | null = null;
   readonly action = signal<'publish' | 'restore' | 'unpublish' | 'delete'>('publish');
   readonly operationMessage = signal('');
   readonly issues = signal<Array<{ path: string[]; message: string }>>([]);
@@ -351,10 +507,115 @@ export class CreatorDraft {
   private pending: Promise<void> | null = null;
   private resolveLeave: ((allow: boolean) => void) | null = null;
   constructor() {
-    inject(DestroyRef).onDestroy(() => clearTimeout(this.timer));
+    inject(DestroyRef).onDestroy(() => {
+      clearTimeout(this.timer);
+      this.chatController?.abort();
+    });
     afterNextRender(() => void this.load());
-    effect(() => this.captureChanges());
+    afterRenderEffect({
+      earlyRead: () => {
+        this.visibleChatMessages();
+        this.chatProgress();
+        this.chatError();
+        this.chatApproval();
+        const element = this.chatScroll()?.nativeElement;
+        return element && { element, bottom: element.scrollHeight };
+      },
+      write: (position) => {
+        const target = position();
+        if (target) target.element.scrollTop = target.bottom;
+      },
+    });
+    effect(() => {
+      if (!this.chatProgress()) this.captureChanges();
+    });
   }
+  onChatKeydown(event: KeyboardEvent): void {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    void this.sendAi();
+  }
+
+  async sendAi(decision?: string): Promise<void> {
+    const message = decision ?? this.chatInput().trim();
+    const draft = this.draft();
+    if (!draft || !message || this.chatBlocked()) return;
+
+    this.busy.set(true);
+    this.chatError.set('');
+    const controller = new AbortController();
+    this.chatController = controller;
+    const history = this.chatMessages()
+      .slice(-AI_HISTORY_LIMIT)
+      .map(({ role, text }) => ({ role, text }));
+    let started = false;
+    try {
+      this.captureChanges();
+      await this.flush();
+      if (controller.signal.aborted) return;
+      if (this.saveState() !== 'saved') {
+        this.chatError.set('Zapisz poprawnie ręczne zmiany przed uruchomieniem AI.');
+        return;
+      }
+      started = true;
+      this.pendingChatMessage.set({ role: 'user', text: message });
+      this.chatProgress.set('Uruchamiam AI…');
+      const result = await this.creator.chat(
+        { id: draft.id, message, history },
+        (event) => {
+          if (event.type === 'progress') this.chatProgress.set(event.text);
+          else this.applyAiDraft(event.data);
+        },
+        controller.signal,
+      );
+      this.pendingChatMessage.set(null);
+      this.chatMessages.update((turns) => [
+        ...turns,
+        { role: 'user', text: message },
+        {
+          role: 'model',
+          text: result.text,
+          html: renderChatMarkdown(result.text),
+          costUsd: result.costUsd,
+          costComplete: result.costComplete,
+        },
+      ]);
+      if (!decision) this.chatInput.set('');
+      this.chatApproval.set(result.approval);
+      await this.refreshPlaceStatus();
+    } catch {
+      if (started && !controller.signal.aborted) {
+        controller.abort();
+        this.chatApproval.set(false);
+        this.chatError.set('AI nie ukończyło pracy. Pobieram ostatni zapis szkicu.');
+        try {
+          const saved = await this.creator.open(draft.id);
+          this.applyAiDraft(saved.data);
+          await this.refreshPlaceStatus();
+          this.chatError.set('AI nie ukończyło pracy. Widoczny jest ostatni zapis szkicu.');
+        } catch {
+          this.chatError.set('Nie udało się odczytać szkicu. Odśwież edytor przed dalszą pracą.');
+          this.placeStatus.set('unknown');
+          this.error.set(true);
+        }
+      }
+    } finally {
+      this.chatController = null;
+      this.pendingChatMessage.set(null);
+      this.chatProgress.set('');
+      this.busy.set(false);
+    }
+  }
+
+  private applyAiDraft(data: Draft['data']): void {
+    this.baseline = null;
+    this.issues.set([]);
+    this.savedData.set(data);
+    this.draft.update((current) => current && { ...current, data });
+    this.formRevision.update((revision) => revision + 1);
+    this.previewMode.set('draft');
+  }
+
   private captureChanges(): void {
     const form = this.form();
     const draft = this.draft();
@@ -414,6 +675,7 @@ export class CreatorDraft {
   async canLeave(): Promise<boolean> {
     if (this.deleted) return true;
     if (this.account.authorizationReady() && !this.account.admin()) return true;
+    if (this.chatController) return false;
     if (this.form()?.uploading()) return false;
     this.captureChanges();
     await this.flush();

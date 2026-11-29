@@ -47,7 +47,8 @@ html { scroll-behavior: smooth; scrollbar-gutter: stable; }
 body { margin: 0; font-family: var(--font-sans); background: var(--color-base-100); color: var(--color-base-content); }
 h1, h2 { font-family: var(--font-display); font-weight: 500; }
 .eyebrow { font-size: .72rem; text-transform: uppercase; letter-spacing: .16em; color: var(--color-muted); }
-:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 5px; }
+:focus-visible { outline: 1px solid var(--color-primary); outline-offset: 1px; }
+:where(.input, .textarea, .select, .file-input):focus-visible { outline-offset: 0; }
 .skip-link { position: fixed; top: .5rem; left: .5rem; z-index: 10; transform: translateY(-180%); }
 .skip-link:focus { transform: translateY(0); }
 .btn { min-height: 44px; }

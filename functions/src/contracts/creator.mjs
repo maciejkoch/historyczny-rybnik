@@ -71,7 +71,9 @@ export const draftDataSchema = z
   .extend({
     name: draftText(200),
     slug: draftText(100),
-    description: draftText(20000),
+    description: draftText(20000).describe(
+      'Krótki opis historycznego miejsca dla czytelnika karty. Zawiera informacje o miejscu, bez poleceń, metadanych edycji ani podsumowania zmian.',
+    ),
     tags: z.array(draftTag).max(100).nullish(),
     documentedPeriod: draftPeriod,
     existsToday: draftBoolean,

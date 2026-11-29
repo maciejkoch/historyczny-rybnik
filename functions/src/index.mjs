@@ -74,3 +74,12 @@ export const placesDevCreatorUnpublish = onCall(options, (request) =>
 export const placesDevCreatorValidate = onCall(options, (request) =>
   validateCreatorPublication(db, request),
 );
+
+// Use the dev API identity. Grant model prediction separately from the database IAM binding.
+export const placesDevCreatorAi = onCall(
+  { ...options, memory: '512MiB', timeoutSeconds: 100, concurrency: 2, maxInstances: 2 },
+  async (request, response) => {
+    const { runCreatorAi } = await import('./creator-ai.mjs');
+    return runCreatorAi(db, request, (event) => response.sendChunk(event), response.signal);
+  },
+);

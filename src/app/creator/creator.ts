@@ -5,10 +5,17 @@ import {
   draftResponseSchema,
   draftMaterialSchema,
 } from '../../../functions/src/contracts/creator.mjs';
+import {
+  aiChatEventSchema,
+  aiChatReplySchema,
+  aiChatRequestSchema,
+} from '../../../functions/src/contracts/creator-ai.mjs';
 import { FIREBASE_DEV } from '../places/runtime-config';
 
 export type CreatorItem = z.infer<typeof creatorListResponseSchema>['places'][number];
 export type CreatorDraft = z.infer<typeof draftResponseSchema>;
+type AiRequest = z.infer<typeof aiChatRequestSchema>;
+type AiEvent = z.infer<typeof aiChatEventSchema>;
 @Injectable({ providedIn: 'root' })
 export class Creator {
   private readonly local =
@@ -35,22 +42,61 @@ export class Creator {
       if (!response.ok) throw new Error('Creator request failed');
       return (await response.json()).result;
     }
-    const [
-      { getApps, initializeApp },
-      { getFunctions, httpsCallable },
-      { initializeAppCheck, ReCaptchaEnterpriseProvider },
-    ] = await Promise.all([
+    const { functions, httpsCallable } = await this.functions();
+    return (await httpsCallable(functions, name)(data)).data;
+  }
+
+  private functionsPromise?: ReturnType<Creator['initializeFunctions']>;
+
+  private functions() {
+    return (this.functionsPromise ??= this.initializeFunctions().catch((error: unknown) => {
+      this.functionsPromise = undefined;
+      throw error;
+    }));
+  }
+
+  private async initializeFunctions() {
+    const [{ getApps, initializeApp }, sdk] = await Promise.all([
       import('firebase/app'),
       import('firebase/functions'),
-      import('firebase/app-check'),
     ]);
     const app = getApps()[0] ?? initializeApp(FIREBASE_DEV.firebase);
-    initializeAppCheck(app, {
-      provider: new ReCaptchaEnterpriseProvider(FIREBASE_DEV.appCheckSiteKey),
-      isTokenAutoRefreshEnabled: true,
-    });
-    return (await httpsCallable(getFunctions(app, 'europe-central2'), name)(data)).data;
+    if (!this.local) {
+      const { initializeAppCheck, ReCaptchaEnterpriseProvider } =
+        await import('firebase/app-check');
+      initializeAppCheck(app, {
+        provider: new ReCaptchaEnterpriseProvider(FIREBASE_DEV.appCheckSiteKey),
+        isTokenAutoRefreshEnabled: true,
+      });
+    }
+    return {
+      httpsCallable: sdk.httpsCallable,
+      httpsCallableFromURL: sdk.httpsCallableFromURL,
+      functions: sdk.getFunctions(app, 'europe-central2'),
+    };
   }
+
+  async chat(input: AiRequest, onEvent: (event: AiEvent) => void, signal: AbortSignal) {
+    const { functions, httpsCallable, httpsCallableFromURL } = await this.functions();
+    const name = 'placesDevCreatorAi';
+    const request = this.local
+      ? httpsCallableFromURL<AiRequest>(
+          functions,
+          `http://127.0.0.1:5002/historyczny-rybnik/europe-central2/${name}`,
+        )
+      : httpsCallable<AiRequest>(functions, name);
+    const result = await request.stream(aiChatRequestSchema.parse(input), {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(110_000)]),
+    });
+    const [data] = await Promise.all([
+      result.data,
+      (async () => {
+        for await (const event of result.stream) onEvent(aiChatEventSchema.parse(event));
+      })(),
+    ]);
+    return aiChatReplySchema.parse(data);
+  }
+
   async list(): Promise<CreatorItem[]> {
     return creatorListResponseSchema.parse(await this.call('placesDevCreatorList', {})).places;
   }

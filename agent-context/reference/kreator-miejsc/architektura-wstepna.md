@@ -4,21 +4,23 @@
 
 > Status: materiał planistyczny, 24 listopada 2026. Opisuje ustalenia i wyniki ograniczonych odczytów oraz prób, nie działającą funkcję ani gotowy projekt wykonawczy. [Wymagania](wymagania.md) określają oczekiwane zachowanie; [TECHNICAL](../../../TECHNICAL.md) opisuje stan kodu na bieżącej gałęzi, a [SECURITY](../../../SECURITY.md) obowiązujące zasady bezpieczeństwa.
 
-## Kierunek
+## Kierunek po ustaleniach z 28 listopada 2026
 
-- Kandydatem na framework jest **Genkit**, uruchamiany po stronie backendu Node.js/Firebase Functions. Model startowy wybrany do prototypu to **Gemini 3.5 Flash-Lite** w Google Cloud. Benchmark innych modeli odłożono na później.
+- Plan zakłada **Genkit** i pakiet `@genkit-ai/google-genai` po stronie backendu Node.js/Firebase Functions. Model startowy wybrany do prototypu to **Gemini 3.5 Flash-Lite** w Google Cloud. Porównanie modeli jest częścią [końcowego przeglądu architektury](podzial-zadan.md#11-przegląd-architektury-kosztu-i-skuteczności-agenta).
 - Jeden główny agent zna kontekst Historycznego Rybnika i model miejsca, korzysta z bieżącej rozmowy oraz aktualnego szkicu. Reaguje na wyniki narzędzi i może wykonywać wiele kroków model → narzędzie → model. Pętla ma ograniczenia czasu, liczby kroków i zużycia; jej samo istnienie nie gwarantuje jakości wyniku.
-- Stałe instrukcje utrzymujemy z aplikacją; administrator może zmieniać dodatkowe wspólne wskazówki bez wydania. Nie polegamy na instrukcjach jako zabezpieczeniu: backend egzekwuje uprawnienia, walidację i akceptację.
+- Stałe instrukcje utrzymujemy z aplikacją; administrator może zmieniać dodatkowe wspólne wskazówki bez wydania. Instrukcja systemowa określa, kiedy agent uzyskuje zgodę i jak interpretuje odpowiedź administratora. Backend egzekwuje dostęp do operacji i waliduje dane niezależnie od modelu.
 - Historia rozmowy działa podczas bieżącej sesji, ale nie jest trwale zapisywana w MVP. PDF-y pozostają przypisane do szkicu. Sposób przekazywania kontekstu, okres życia danych tymczasowych i ich usuwanie wymagają projektu.
-- Osobne narzędzia domenowe, z ograniczonym zakresem, obsługują odczyt szkicu i modelu, źródła, przygotowanie materiałów oraz propozycje zmian. Agent nie otrzymuje ogólnego dostępu do bazy ani narzędzia samodzielnej publikacji. Opcjonalny odczyt podobnych miejsc może pomagać wykrywać duplikaty; zakres i przydatność należy potwierdzić.
+- Osobne narzędzia domenowe, z ograniczonym zakresem, obsługują odczyt szkicu i modelu, źródła, przygotowanie materiałów oraz edycję aktualnego szkicu. Agent nie otrzymuje ogólnego dostępu do bazy ani narzędzia samodzielnej publikacji. Opcjonalny odczyt podobnych miejsc może pomagać wykrywać duplikaty; zakres i przydatność należy potwierdzić.
 
 ## Komunikacja i stan
 
-Proponowany przepływ: Angular wywołuje funkcję Firebase; agent korzysta z narzędzi i przekazuje zdarzenia; interfejs na bieżąco pokazuje postęp oraz tymczasowe, oznaczone propozycje w formularzu i na karcie. Administrator zatwierdza, odrzuca albo doprecyzowuje propozycję kolejnym poleceniem. Zatwierdzenie zapisuje zweryfikowaną propozycję do szkicu, a publikacja jest osobną akcją.
+Angular wywołuje chronioną funkcję Firebase. Backend sprawdza tożsamość i rolę administratora oraz App Check zgodnie z zasadami środowiska. Narzędzia edycji działają wyłącznie na szkicu wskazanym w żądaniu i korzystają ze wspólnej logiki walidacji oraz zapisu. Agent może użyć ich w każdej turze. Zakres redakcyjny uzgadnia w rozmowie zgodnie z instrukcją systemową. Model sam rozstrzyga, czy odpowiedź stanowi zgodę i jakie zmiany z niej wynikają. Backend nie tłumaczy rozmowy na listę dozwolonych pól. Publikacja i edycja publicznego dokumentu są poza zestawem narzędzi agenta.
+
+Agent przesyła rzeczywisty postęp i potwierdzone zapisy do interfejsu. Panel AI pokazuje plan zmian przy uzupełnionym szkicu, a formularz i podgląd aktualizują się po kolejnych zapisach. Reguły Firestore i Storage nie wymagają otwierania dostępu klienta na potrzeby tej fazy.
 
 Streaming callable functions pozwala wysyłać wiele zdarzeń w odpowiedzi na żądanie klienta; po zakończeniu pracy połączenie się zamyka. Akceptacja i kolejna wiadomość wymagają kolejnego żądania. To nie jest automatyczny nasłuch zmian pochodzących od innego administratora. Do sprawdzenia pozostaje `onCallGenkit` kontra zwykłe `onCall` i dopasowanie protokołu do Genkit. [Firebase — streaming callable](https://firebase.google.com/docs/functions/callable), [Genkit w Functions](https://firebase.google.com/docs/functions/oncallgenkit).
 
-Przed pracą AI interfejs kończy zapis ręcznych zmian. Akceptacja dotyczy konkretnej przedstawionej propozycji. Decyzja właściciela: ostatni zapis wspólnego szkicu wygrywa, bez wersjonowania szkicu i wykrywania konfliktów edycji, również przy akceptacji propozycji. Otwarte: przechowywanie propozycji, obsługa przerwanego połączenia, synchronizacja drugiej przeglądarki i obsługa niepewnego wyniku zapisu. Nie należy zakładać, że stan procesu Functions przetrwa kolejne żądanie.
+Przed pracą AI interfejs kończy zapis ręcznych zmian. Podczas przetwarzania formularz w bieżącej karcie jest tylko do odczytu. Ostatni zapis wspólnego szkicu wygrywa, bez wersjonowania szkicu i wykrywania konfliktów edycji. Po utracie połączenia klient ponownie odczytuje szkic i nie ponawia automatycznie zapisu o niepewnym wyniku. Kontekst rozmowy jest ograniczony i przekazywany między żądaniami bez trwałego zapisu historii.
 
 ## Dokumenty, linki i materiały
 
@@ -28,7 +30,11 @@ AI może wskazać prostokąt fragmentu, zaś deterministyczny kod przygotowuje p
 
 ## Koszt
 
-W interfejsie planujemy szacowany koszt modelu aktualizowany w miarę uzyskiwania danych o zużyciu oraz podsumowanie po zadaniu. Rzeczywiste rozliczenie pochodzi z Google Cloud Billing i może różnić się od szacunku; dodatkowe usługi, np. OCR, Functions i Storage, trzeba rozliczać oddzielnie. Limity zadania — koszt, liczba kroków, stron i czas — wymagają określenia. Alert budżetowy nie jest automatycznie twardym limitem. Cenniki i dostępność usług należy ponownie sprawdzić w chwili implementacji. [Google Cloud — budżety](https://docs.cloud.google.com/billing/docs/how-to/budgets).
+Od fazy 6 backend zlicza zużycie raportowane przez model we wszystkich wywołaniach składających się na odpowiedź, także między krokami korzystającymi z narzędzi. Przelicza je na szacowany koszt według stawek wybranego modelu i konfiguracji. Panel po każdej odpowiedzi pokazuje jej koszt i sumę otwartej rozmowy. Jeśli metadane są niepełne, panel wskazuje brak pełnego szacunku. Google Cloud Billing dostarcza rzeczywiste rozliczenie. Szacunek w panelu dotyczy wywołań modelu, a Functions, Storage i ewentualny OCR rozlicza się osobno. [Cennik Google Cloud](https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing).
+
+W fazie 6 pętla agenta podlega limitom zasobów, m.in. czasu, liczby kroków oraz rozmiaru wejścia i wyjścia. Konfigurowalny limit kosztu zadania i prezentację jego stanu opisuje zadanie 10. [Google Cloud — budżety](https://docs.cloud.google.com/billing/docs/how-to/budgets).
+
+Zadanie 11 porówna koszt i skuteczność całego procesu, w tym zarządzanie kontekstem, dobór modelu, pętlę narzędzi i przetwarzanie źródeł. Decyzję o osobnym cache oprzemy na zmierzonym udziale tokenów z automatycznego cache i wpływie na koszt ukończonego zadania.
 
 ## Wyniki sprawdzenia środowiska — 24 listopada 2026
 
@@ -62,12 +68,12 @@ Gemini 2.5 Flash nie jest kandydatem startowym w Google Cloud: karta modelu wska
 
 ## Przed implementacją
 
-1. Potwierdzić wywołanie wybranego modelu z docelowej tożsamości funkcji oraz obsługę Genkit, strumieniowania i akceptacji w lokalnym prototypie.
+1. Potwierdzić wywołanie wybranego modelu z docelowej tożsamości funkcji oraz obsługę Genkit, strumieniowania i edycji szkicu w lokalnym prototypie.
 2. Sprawdzić wieloetapową pracę, polskie źródła i ramki na rzeczywistych reprezentatywnych skanach; zmierzyć czas i koszt. Benchmark innych modeli pozostaje późniejszy.
 3. Zaprojektować bezpieczne pobieranie linków, obsługę niezaufanej treści, limity plików i przetwarzania oraz prywatne materiały tymczasowe.
-4. Doprecyzować zapis propozycji, dokumentów i instrukcji administratora oraz ponowienia, usuwanie i publikację między Firestore a Storage. Szkice stosują zasadę ostatniego zapisu.
+4. Doprecyzować zapis dokumentów i instrukcji administratora oraz ponowienia, usuwanie i publikację między Firestore a Storage. Szkice stosują zasadę ostatniego zapisu.
 5. Dobrać IAM oraz ścieżkę lokalnego odbioru zgodną z SECURITY i uwzględnić współdzielone zasoby dev. Nie zakładać uprawnień tylko na podstawie istniejących nazw kont.
-6. Ustalić monitoring kosztu, limity i powiadamianie; sprawdzić rzeczywiste limity i dostępność wybranych usług w projekcie.
+6. Ustalić stawki i sposób zliczania zużycia, limity i powiadamianie; sprawdzić rzeczywiste limity i dostępność wybranych usług w projekcie.
 7. Przed wdrożeniem aktualizować właściwe dokumenty, w tym politykę prywatności, zgodnie z rzeczywiście używanymi usługami i retencją.
 
 ## Prace rozpoczęte — 24 listopada 2026
