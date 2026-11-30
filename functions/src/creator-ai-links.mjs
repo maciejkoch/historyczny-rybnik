@@ -1,16 +1,11 @@
 import { isIP } from 'node:net';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import { sourceAnalysisSchema, MAX_FILE_PAGES } from './creator-ai-sources.mjs';
-import { inspectSourcePdf } from './creator-source-pdf.mjs';
+import { sourceAnalysisSchema } from './creator-ai-sources.mjs';
 
-const SBC = 'sbc.org.pl';
-const sbcRecord = /^\/dlibra\/publication\/\d+(?:\/edition\/\d+(?:\/[\w-]+)?)?\/?$/u;
-const sbcPdf = /^\/Content\/\d+\/(?:PDF\/)?[^/]+\.pdf$/iu;
 const urlPattern = /https?:\/\/[^\s<>"`\[\]{}]+/giu;
 const maxLinks = 8;
 const maxReads = 4;
-const maxPdfPages = 60;
 
 export function publicSourceUrl(value) {
   if (typeof value !== 'string' || value.length > 2000) return null;
@@ -57,66 +52,6 @@ export function chatSourceLinks(text) {
   ].slice(0, maxLinks);
 }
 
-async function readBounded(url, contentType, limit, signal, fetchResource) {
-  const response = await fetchResource(url, {
-    redirect: 'error',
-    signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
-    headers: { Accept: contentType },
-  });
-  if (
-    !response.ok ||
-    !response.body ||
-    response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== contentType ||
-    Number(response.headers.get('content-length')) > limit
-  ) {
-    await response.body?.cancel();
-    throw new Error('Unexpected source response');
-  }
-  const reader = response.body.getReader();
-  const chunks = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return Buffer.concat(chunks, size);
-      size += value.byteLength;
-      if (size > limit) throw new Error('Source response exceeds size limit');
-      chunks.push(value);
-    }
-  } finally {
-    await reader.cancel();
-  }
-}
-
-async function readSbcPdf(url, signal, fetchResource) {
-  const { hostname, pathname } = new URL(url);
-  if (hostname !== SBC || (!sbcRecord.test(pathname) && !sbcPdf.test(pathname))) return null;
-  let path = pathname;
-  if (sbcRecord.test(pathname)) {
-    const record = await readBounded(
-      new URL(path, `https://${SBC}`),
-      'text/html',
-      2 * 1024 * 1024,
-      signal,
-      fetchResource,
-    );
-    const citation = /<meta\s+name=["']citation_pdf_url["']\s+content=["']([^"'<>]+)["']/iu.exec(
-      record.toString('utf8'),
-    );
-    const pdf = citation && new URL(citation[1]);
-    if (!pdf || pdf.hostname !== SBC || !sbcPdf.test(pdf.pathname))
-      throw new Error('No public PDF in library record');
-    path = pdf.pathname;
-  }
-  return readBounded(
-    new URL(path, `https://${SBC}`),
-    'application/pdf',
-    20 * 1024 * 1024,
-    signal,
-    fetchResource,
-  );
-}
-
 const linkInput = z.strictObject({
   link: z.int().min(1).max(maxLinks),
   question: z.string().trim().min(1).max(800),
@@ -132,10 +67,12 @@ function readUrlFindings(response, url) {
           status === 'success' && publicSourceUrl(retrievedUrl) === url,
       ),
   );
-  if (!confirmed) return null;
-  // This provider tool runs in text mode. Validate the returned JSON locally.
-  const text = response.text.trim().replace(/^```(?:json)?\s*|\s*```$/giu, '');
-  return sourceAnalysisSchema.parse(JSON.parse(text)).findings;
+  return confirmed ? parseFindings(response.text) : null;
+}
+
+function parseFindings(text) {
+  const json = text.trim().replace(/^```(?:json)?\s*|\s*```$/giu, '');
+  return sourceAnalysisSchema.parse(JSON.parse(json)).findings;
 }
 
 export function creatorAiLinkTool({
@@ -143,14 +80,12 @@ export function creatorAiLinkTool({
   links,
   signal,
   send,
-  analyzePdf,
   analyzeUrl,
+  analyzePdfUrl,
   accountUsage,
-  fetchResource = fetch,
 }) {
   let queue = Promise.resolve();
   let reads = 0;
-  let pagesRead = 0;
   const evidence = new Map();
 
   async function failure(text) {
@@ -163,42 +98,17 @@ export function creatorAiLinkTool({
     if (!url) return failure('Wybierz link podany przez administratora w rozmowie.');
     if (reads >= maxReads) return failure('Osiągnięto limit odczytów linków w tej odpowiedzi.');
     reads++;
-    const label = `link ${link} (${new URL(url).hostname})`;
+    const { hostname, pathname } = new URL(url);
+    const isPdf = /\.pdf$/iu.test(pathname);
+    const label = `link ${link} (${hostname})`;
     await send({ type: 'progress', text: `Odczytuję ${label}.` });
     const cleanQuestion = question.replace(urlPattern, '[link]');
-    let pdf;
-    let pages;
-    try {
-      pdf = await readSbcPdf(url, signal, fetchResource);
-      if (pdf) ({ pages } = await inspectSourcePdf(pdf));
-    } catch {
-      signal.throwIfAborted();
-      return failure(`Nie udało się pobrać lub otworzyć PDF-u z ${label}.`);
-    }
-    if (pages > MAX_FILE_PAGES || (pages && pagesRead + pages > maxPdfPages)) {
-      return failure(`PDF z ${label} ma ${pages} stron i przekracza limit analizy.`);
-    }
-    pagesRead += pages ?? 0;
-
     const started = performance.now();
     let response;
     let findings;
     try {
-      if (pdf) {
-        response = await analyzePdf([
-          {
-            media: {
-              contentType: 'application/pdf',
-              url: `data:application/pdf;base64,${pdf.toString('base64')}`,
-            },
-          },
-          { text: cleanQuestion },
-        ]);
-        findings = sourceAnalysisSchema.parse(response.output).findings;
-      } else {
-        response = await analyzeUrl(url, cleanQuestion);
-        findings = readUrlFindings(response, url);
-      }
+      response = await (isPdf ? analyzePdfUrl : analyzeUrl)(url, cleanQuestion);
+      findings = isPdf ? parseFindings(response.text) : readUrlFindings(response, url);
     } catch {
       // A failed analysis can still have consumed tokens.
     }
@@ -218,12 +128,7 @@ export function creatorAiLinkTool({
     signal.throwIfAborted();
     const found =
       findings?.filter(
-        ({ page, status, detail }) =>
-          status === 'found' &&
-          detail &&
-          (pdf
-            ? page !== null && page <= pages
-            : page !== null || !/\.pdf$/iu.test(new URL(url).pathname)),
+        ({ page, status, detail }) => status === 'found' && detail && (!isPdf || page !== null),
       ) ?? [];
     for (const { page } of found) {
       if (!evidence.has(url)) evidence.set(url, new Set());

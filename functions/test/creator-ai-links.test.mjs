@@ -3,11 +3,10 @@ import { test } from 'node:test';
 import { creatorAiLinkTool, chatSourceLinks } from '../src/creator-ai-links.mjs';
 import { sourceRequested } from '../src/creator-ai-source-evidence.mjs';
 import { aiChatEventSchema } from '../src/contracts/creator-ai.mjs';
-import { sourcePdf } from './fixtures/source-pdf.mjs';
 
 const pageUrl = 'https://example.com/';
-const recordUrl = 'https://sbc.org.pl/dlibra/publication/269121';
-const pdfUrl = 'https://sbc.org.pl/Content/254575/PDF/iv4456-1927-20.pdf';
+const recordUrl = 'https://library.example.org/dlibra/publication/123';
+const pdfUrl = 'https://archive.example.net/scans/issue.pdf';
 const findings = [{ page: null, status: 'found', detail: 'Example Domain' }];
 
 function reader(overrides = {}) {
@@ -35,11 +34,11 @@ test('extracts public HTTPS links and ignores credentials, local addresses and s
     'https://example.com:444/',
     'https://example.com/x?X-Goog-Signature=example',
     'http://example.com/',
-    'https://sbc.org.pl/dlibra/results?q=Rybnik',
+    'https://library.example.org/dlibra/results?q=Rybnik',
   ].join(' ');
   assert.deepEqual(chatSourceLinks(text), [
     recordUrl,
-    'https://sbc.org.pl/dlibra/results?q=Rybnik',
+    'https://library.example.org/dlibra/results?q=Rybnik',
   ]);
   assert.deepEqual(chatSourceLinks('[hasło](https://example.com/A_(B)).'), [
     'https://example.com/A_(B)',
@@ -74,7 +73,7 @@ test('URL Context reports token usage and requires a successful retrieval of the
       return 0.001;
     },
   });
-  const input = { link: 1, question: 'Co mówi strona? https://sbc.org.pl/' };
+  const input = { link: 1, question: 'Co mówi strona? https://library.example.org/' };
   selected = recordUrl;
   assert.equal((await links.tool(input)).ok, false);
   assert.equal(links.found([pageUrl]), false);
@@ -85,60 +84,46 @@ test('URL Context reports token usage and requires a successful retrieval of the
   assert.equal(links.events.at(-1).usage.costUsd, 0.001);
 });
 
-test('a library record resolves on the fixed origin and PDF citations require a valid read page', async () => {
+test('catalog records and direct PDF links are routed by type and retain their own citations', async () => {
   const requests = [];
-  const pdf = sourcePdf();
   const links = reader({
-    fetchResource: async (url, options) => {
-      assert.equal(options.redirect, 'error');
-      requests.push(url.href);
-      if (url.href === recordUrl)
-        return new Response(
-          '<meta name="citation_pdf_url" content="' + pdfUrl.replace('https:', 'http:') + '">',
-          {
-            headers: { 'content-type': 'text/html; charset=utf-8' },
-          },
-        );
-      assert.equal(url.href, pdfUrl);
-      return new Response(pdf, { headers: { 'content-type': 'application/pdf' } });
-    },
-    analyzePdf: async ([document, question]) => {
-      assert.deepEqual(Buffer.from(document.media.url.split(',')[1], 'base64'), pdf);
-      assert.equal(question.text, 'Szukanie wzmianki');
+    links: [recordUrl, pdfUrl],
+    analyzeUrl: async (url) => {
+      requests.push(['web', url]);
       return {
+        text: JSON.stringify({ findings }),
         usage: { inputTokens: 80, outputTokens: 15 },
-        output: { findings: [2, 3].map((page) => ({ ...findings[0], page })) },
+        raw: {
+          steps: [{ type: 'url_context_result', result: [{ url, status: 'success' }] }],
+        },
+      };
+    },
+    analyzePdfUrl: async (url) => {
+      requests.push(['pdf', url]);
+      return {
+        text: JSON.stringify({ findings: [...findings, { ...findings[0], page: 2 }] }),
+        usage: { inputTokens: 80, outputTokens: 15 },
       };
     },
   });
-  const result = await links.tool({ link: 2, question: 'Szukanie wzmianki' });
-  assert.deepEqual(requests, [recordUrl, pdfUrl]);
+  assert.deepEqual((await links.tool({ link: 1, question: 'Odczytaj rekord' })).findings, findings);
+  const result = await links.tool({ link: 2, question: 'Odczytaj PDF' });
+  assert.deepEqual(requests, [
+    ['web', recordUrl],
+    ['pdf', pdfUrl],
+  ]);
   assert.deepEqual(
     result.findings.map(({ page }) => page),
     [2],
   );
-  const mention = { sourceUrl: recordUrl, description: 'Wzmianka', sourceNote: 's. 2' };
-  const permits = (value) => links.permitsMentions({ mentions: [value] }, {}, [recordUrl]);
+  assert.deepEqual(links.citations(), [
+    `- [library.example.org](<${recordUrl}>)`,
+    `- [archive.example.net](<${pdfUrl}>) · s. 2`,
+  ]);
+
+  const mention = { sourceUrl: pdfUrl, description: 'Wzmianka', sourceNote: 's. 2' };
+  const permits = (value) => links.permitsMentions({ mentions: [value] }, {}, [pdfUrl]);
   assert.equal(permits(mention), true);
   assert.equal(permits({ ...mention, sourceNote: 's. 3' }), false);
   assert.equal(permits({ ...mention, sourceUrl: pageUrl }), false);
-});
-
-test('a library record cannot ask the backend to fetch a different host', async () => {
-  let calls = 0;
-  const links = reader({
-    fetchResource: async (url) => {
-      assert.equal(url.href, recordUrl);
-      calls++;
-      return new Response(
-        '<meta name="citation_pdf_url" content="https://example.com/Content/1/file.pdf">',
-        {
-          headers: { 'content-type': 'text/html' },
-        },
-      );
-    },
-  });
-  assert.equal((await links.tool({ link: 2, question: 'Otwórz plik' })).ok, false);
-  assert.equal(calls, 1);
-  assert.equal(links.found([recordUrl]), false);
 });

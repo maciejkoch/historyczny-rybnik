@@ -2,7 +2,7 @@ import { performance } from 'node:perf_hooks';
 import { z } from 'zod';
 import { sourceIdSchema } from './contracts/creator-source.mjs';
 
-export const MAX_FILE_PAGES = 30;
+const MAX_FILE_PAGES = 30;
 const MAX_TURN_PAGES = 60;
 const MAX_TURN_READS = 4;
 const listInput = z.strictObject({});

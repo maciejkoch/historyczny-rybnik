@@ -2,6 +2,7 @@ import { GenerationAbortedError, generateMiddleware, genkit } from 'genkit/beta'
 import { disableGenkitOTelInitialization } from 'genkit/tracing';
 import { vertexAI } from '@genkit-ai/google-genai';
 import { HttpsError } from 'firebase-functions/v2/https';
+import { GoogleAuth } from 'google-auth-library';
 import { z } from 'zod';
 import { authorizeCreator, patchCreatorAiDraft, readCreatorAiDraft } from './creator.mjs';
 import { draftDataSchema } from './contracts/creator.mjs';
@@ -131,12 +132,58 @@ function estimateModelCost(usage) {
   );
 }
 
+async function analyzePublicPdf(auth, url, question, signal) {
+  // Pass the URL directly to Vertex so the backend does not fetch arbitrary hosts.
+  const { data } = await auth.request({
+    url: `https://aiplatform.googleapis.com/v1/projects/${PROJECT}/locations/global/publishers/google/models/${MODEL}:generateContent`,
+    method: 'POST',
+    signal,
+    data: {
+      systemInstruction: { parts: [{ text: sourceSystem }] },
+      contents: [
+        {
+          role: 'user',
+          parts: [{ fileData: { fileUri: url, mimeType: 'application/pdf' } }, { text: question }],
+        },
+      ],
+      generationConfig: {
+        maxOutputTokens: 1600,
+        responseMimeType: 'application/json',
+        responseJsonSchema: sourceOutput.jsonSchema,
+      },
+    },
+  });
+  const candidate = data.candidates?.[0];
+  const metadata = data.usageMetadata;
+  return {
+    text:
+      candidate?.finishReason === 'STOP'
+        ? candidate.content?.parts
+            ?.filter((part) => !part.thought)
+            .map((part) => part.text)
+            .join('')
+        : '',
+    usage: {
+      inputTokens: metadata?.promptTokenCount,
+      outputTokens: metadata?.candidatesTokenCount,
+      cachedContentTokens: metadata?.cachedContentTokenCount,
+      thoughtsTokens: metadata?.thoughtsTokenCount,
+    },
+  };
+}
+
 export function createCreatorAi({
   authClient,
   checkAccess = authorizeCreator,
   metrics = false,
 } = {}) {
   let runtime;
+  const pdfAuth =
+    authClient ??
+    new GoogleAuth({
+      projectId: PROJECT,
+      scopes: ['https://www.googleapis.com/auth/cloud-platform'],
+    });
   return async (db, request, send, connectionSignal, openSources) => {
     checkAccess(request);
     const parsed = aiChatRequestSchema.safeParse(request.data);
@@ -268,7 +315,7 @@ export function createCreatorAi({
             signal,
             send: reportSource,
             accountUsage,
-            analyzePdf,
+            analyzePdfUrl: (url, question) => analyzePublicPdf(pdfAuth, url, question, signal),
             analyzeUrl: (url, question) =>
               ai.generate({
                 model: vertexAI.model(MODEL),

@@ -96,11 +96,11 @@ Wyłącznie lokalnie opcja `--genkit-metrics` eksportuje do Google Cloud Monitor
 
 ### Linki w rozmowie z agentem
 
-Agent może odczytać publiczne linki HTTPS z wiadomości administratora dostępnych w kontekście rozmowy. Backend udostępnia do ośmiu adresów, odrzuca poświadczenia, adresy lokalne i typowe parametry autoryzacyjne oraz wykonuje do czterech prób odczytu linków na turę. Adresy prowadzące do stron i plików przekazuje pojedynczo z pytaniem do Gemini URL Context przez Interactions API. Do dalszej analizy przyjmuje wyniki tylko po potwierdzeniu pobrania wskazanego adresu przez usługę.
+Agent może odczytać publiczne linki HTTPS z wiadomości administratora dostępnych w kontekście rozmowy. Backend udostępnia do ośmiu adresów, odrzuca poświadczenia, adresy lokalne i typowe parametry autoryzacyjne oraz wykonuje do czterech prób odczytu linków na turę. Adresy stron przekazuje pojedynczo z pytaniem do Gemini URL Context przez Interactions API. Do dalszej analizy przyjmuje wyniki tylko po potwierdzeniu pobrania wskazanego adresu przez usługę.
 
-Dla rekordów ŚBC backend pobiera HTML z ustalonej domeny i odczytuje `citation_pdf_url`. Pobiera tylko PDF ze ścieżki treści na tej samej ustalonej domenie po HTTPS bez przekierowań. Oba żądania mają limit 12 sekund, HTML do 2 MiB, a PDF do 20 MiB. PDF.js sprawdza plik i liczbę stron. Limit to 30 stron na plik i 60 stron odczytanych z linków ŚBC na turę. Oryginał trafia do tego samego wywołania analizy co prywatny załącznik.
+Bezpośredni publiczny adres ze ścieżką zakończoną `.pdf` trafia do Vertex AI jako `fileData` w `generateContent`. Odczyt rekordu katalogowego obejmuje zawartość zwróconą dla tego adresu. Obie operacje wykorzystują tożsamość wdrożonej funkcji lub lokalnego operatora.
 
-Treść dokumentu dociera do pętli edycji jako ograniczone wyniki analizy. Wzmianka z podanym w czacie adresem wymaga potwierdzonego fragmentu i numeru strony, jeśli analiza dotyczyła PDF-u ŚBC. Wzmianka zachowuje adres podany przez administratora. Szacunek pokazuje koszt odczytu w szczegółach, koszcie odpowiedzi i sumie rozmowy. Tokeny treści z URL Context wchodzą do szacunku według stawki wejściowej. Linki nie tworzą plików w Storage ani wpisów w rejestrze prywatnych źródeł.
+Treść dokumentu dociera do pętli edycji jako ograniczone wyniki analizy. Wzmianka z podanym w czacie adresem wymaga potwierdzonego fragmentu i numeru strony, jeśli wskazany adres prowadzi bezpośrednio do pliku z rozszerzeniem `.pdf`. Wzmianka zachowuje adres podany przez administratora. Szacunek pokazuje koszt odczytu w szczegółach, koszcie odpowiedzi i sumie rozmowy. Tokeny treści z URL Context wchodzą do szacunku według stawki wejściowej. Linki nie tworzą plików w Storage ani wpisów w rejestrze prywatnych źródeł.
 
 ## Schemat miejsca
 
