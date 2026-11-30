@@ -1,5 +1,4 @@
 import { isIP } from 'node:net';
-import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { readSourceLinkDescription } from './creator-prompts/sources.mjs';
 import { sourceAnalysisSchema } from './creator-ai-sources.mjs';
@@ -114,7 +113,7 @@ export function creatorAiLinkTool({
 }) {
   let queue = Promise.resolve();
   let reads = 0;
-  const evidence = new Map();
+  const citationPages = new Map();
 
   async function failure(text) {
     await send({ type: 'source', text });
@@ -161,8 +160,8 @@ export function creatorAiLinkTool({
         ({ page, status, detail }) => status === 'found' && detail && (!isPdf || page !== null),
       ) ?? [];
     for (const { page } of found) {
-      if (!evidence.has(url)) evidence.set(url, new Set());
-      evidence.get(url).add(page);
+      if (!citationPages.has(url)) citationPages.set(url, new Set());
+      citationPages.get(url).add(page);
     }
     const text = !findings
       ? `Nie udało się potwierdzić odczytu z ${label}.`
@@ -194,27 +193,11 @@ export function creatorAiLinkTool({
 
   return {
     tool,
-    found: (urls) => urls.some((url) => evidence.has(url)),
     citations() {
-      return [...evidence].map(([url, pages]) => {
+      return [...citationPages].map(([url, pages]) => {
         const numbered = [...pages].filter((page) => page !== null).sort((a, b) => a - b);
         const label = new URL(url).hostname;
         return `- [${label}](<${url}>)${numbered.length ? ` · s. ${numbered.join(', ')}` : ''}`;
-      });
-    },
-    permitsMentions(patch, draft, required, allowAttachments = false) {
-      return (patch.mentions ?? []).every((mention) => {
-        const previous = draft.mentions?.find(({ id }) => id === mention.id);
-        if (isDeepStrictEqual(mention, previous)) return true;
-        const url = publicSourceUrl(mention.sourceUrl);
-        if (!required.length && !links.includes(url)) return true;
-        if (required.length && !links.includes(url)) return allowAttachments;
-        const pages = evidence.get(url);
-        if (!mention.description?.trim() || !pages?.size) return false;
-        const page = /^(?:s\.\s*|str\.\s*|strona\s+)?(\d+)$/iu.exec(
-          mention.sourceNote?.trim() ?? '',
-        );
-        return pages.has(null) || Boolean(page && pages.has(Number(page[1])));
       });
     },
   };

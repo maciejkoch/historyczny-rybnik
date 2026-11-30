@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { creatorIdRequestSchema, draftDataSchema } from './creator.mjs';
 
 export const AI_MESSAGE_LIMIT = 6000;
-export const AI_HISTORY_LIMIT = 12;
 export const WEB_SEARCH_QUERY_RATE_USD = 0.014;
 export const aiChatRequestSchema = creatorIdRequestSchema.extend({
   message: z.string().trim().min(1).max(AI_MESSAGE_LIMIT),

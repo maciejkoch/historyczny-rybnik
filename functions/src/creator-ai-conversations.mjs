@@ -2,20 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { InMemorySessionStore } from 'genkit/beta';
-import { AI_HISTORY_LIMIT } from './contracts/creator-ai.mjs';
 import { chatSourceLinks, MAX_CHAT_LINKS, publicSourceUrl } from './creator-ai-links.mjs';
-
-function keepCompleteTurns(messages) {
-  const starts = messages
-    .flatMap(({ role }, index) => (role === 'user' ? [index] : []))
-    .slice(-AI_HISTORY_LIMIT);
-  for (const start of starts) {
-    const history = messages.slice(start);
-    if (Buffer.byteLength(JSON.stringify(history)) <= 160_000 || start === starts.at(-1))
-      return history;
-  }
-  return messages;
-}
 
 export function creatorConversationSources(messages) {
   const links = new Set();
@@ -78,12 +65,10 @@ export function createCreatorConversations(ai) {
           throw error;
         }
         const history = turn.modelMessages ?? session.getMessages();
-        session.setMessages(
-          keepCompleteTurns([
-            ...history,
-            { role: 'model', content: [{ text: turn.assistantText ?? turn.result.text }] },
-          ]),
-        );
+        session.setMessages([
+          ...history,
+          { role: 'model', content: [{ text: turn.assistantText ?? turn.result.text }] },
+        ]);
         session.updateCustom(() => ({ pendingApproval: turn.pendingApproval }));
       });
       return { message: session.getMessages().at(-1) };

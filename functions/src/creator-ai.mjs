@@ -1,5 +1,4 @@
-import { isDeepStrictEqual } from 'node:util';
-import { GenerationAbortedError, generateMiddleware, genkit } from 'genkit/beta';
+import { generateMiddleware, genkit } from 'genkit/beta';
 import { disableGenkitOTelInitialization } from 'genkit/tracing';
 import { vertexAI } from '@genkit-ai/google-genai';
 import { HttpsError } from 'firebase-functions/v2/https';
@@ -14,7 +13,6 @@ import {
   homepageDomains,
   MAX_CHAT_LINKS,
   PUBLISHER_LINKS_HEADING,
-  publicSourceUrl,
   READ_LINKS_HEADING,
   SEARCH_LINKS_HEADING,
 } from './creator-ai-links.mjs';
@@ -23,7 +21,6 @@ import {
   creatorConversationSources,
 } from './creator-ai-conversations.mjs';
 import { creatorAiSearch } from './creator-ai-search.mjs';
-import { createSourceEvidence } from './creator-ai-source-evidence.mjs';
 import { approvedDraftPatch } from './creator-ai-approval.mjs';
 import { conversationPrompt, invalidToolJsonPrompt } from './creator-prompts/conversation.mjs';
 import {
@@ -41,12 +38,7 @@ import {
 
 const PROJECT = 'historyczny-rybnik';
 const MODEL = 'gemini-3.5-flash-lite';
-const MAX_STEPS = 6;
-const MAX_SOURCE_STEPS = 10;
-const MAX_WRITES = 5;
-const MAX_CONTEXT_BYTES = 256_000;
 const sourceOutput = { jsonSchema: z.toJSONSchema(sourceAnalysisSchema, { target: 'draft-07' }) };
-const encoder = new TextEncoder();
 const approvalInput = z.strictObject({
   proposal: z
     .string()
@@ -60,7 +52,7 @@ const approvalFields = z.strictObject({
   fields: z.array(z.enum(Object.keys(draftDataSchema.shape))).optional(),
 });
 
-class CreatorTurnLimit extends Error {}
+class CreatorTurnError extends Error {}
 
 const editToolConfig = {
   name: 'editDraft',
@@ -154,21 +146,7 @@ export function createCreatorAi({
     const sources = openSources?.(id);
     const currentLinks = chatSourceLinks(message);
     const { links: historyLinks, previousQueries } = creatorConversationSources(messages);
-    const proposalLinks =
-      pendingApproval?.patch.mentions
-        ?.filter(
-          (mention) =>
-            !isDeepStrictEqual(
-              mention,
-              pendingApproval.baseline.mentions?.find(({ id }) => id === mention.id),
-            ),
-        )
-        .map(({ sourceUrl }) => publicSourceUrl(sourceUrl)) ?? [];
-    const links = [
-      ...new Set([...proposalLinks, ...currentLinks, ...historyLinks].filter(Boolean)),
-    ].slice(0, MAX_CHAT_LINKS);
-    const maxSteps = sources || links.length || webSearch ? MAX_SOURCE_STEPS : MAX_STEPS;
-    const evidence = createSourceEvidence();
+    const links = [...new Set([...currentLinks, ...historyLinks])].slice(0, MAX_CHAT_LINKS);
     const hasContent = (value) => {
       if (typeof value === 'string') return Boolean(value.trim());
       if (typeof value === 'boolean' || typeof value === 'number') return true;
@@ -189,7 +167,7 @@ export function createCreatorAi({
       else costUsd += cost;
       return cost;
     };
-    let writes = 0;
+    let draftSaved = false;
     let pendingWrites = Promise.resolve();
     let retriedInvalidJson = false;
     let modelStep = 0;
@@ -260,7 +238,6 @@ export function createCreatorAi({
         ? creatorAiSourceTools({
             ai,
             sources,
-            evidence,
             signal,
             send,
             accountUsage,
@@ -310,40 +287,9 @@ export function createCreatorAi({
             config: { maxOutputTokens: 900, store: false, tools: [{ googleSearch: {} }] },
           }),
       });
-      const readTools = [...sourceTools, ...(linkReader ? [linkReader.tool] : [])];
-      const sourceError = async (patch) => {
-        const mentions = (patch.mentions ?? []).filter(
-          (mention) =>
-            !isDeepStrictEqual(
-              mention,
-              draft.data.mentions?.find(({ id }) => id === mention.id),
-            ),
-        );
-        const publicMentions = mentions.filter((mention) => mention.sourceUrl);
-        const unverified = publicMentions
-          .map(({ sourceUrl }) => publicSourceUrl(sourceUrl))
-          .filter((url) => !url || !links.includes(url) || !linkReader?.found([url]));
-        if (
-          unverified.length ||
-          (publicMentions.length &&
-            !linkReader?.permitsMentions({ mentions: publicMentions }, draft.data, links))
-        )
-          return 'Odczytaj wskazany adres źródła i sprawdź fragment oraz numer strony PDF-u przed zapisem.';
-        const attachments = mentions.filter((mention) => !mention.sourceUrl);
-        if (
-          sources &&
-          !(await evidence.permitsMentions({ mentions: attachments }, draft.data, false, sources))
-        )
-          return 'Odczytaj wskazany załącznik i sprawdź fragment oraz numer strony przed zapisem.';
-        return null;
-      };
       const write = (patch) => {
         pendingWrites = pendingWrites.then(async () => {
           signal.throwIfAborted();
-          const invalidSource = await sourceError(patch);
-          if (invalidSource) return { ok: false, error: invalidSource };
-          if (writes >= MAX_WRITES)
-            throw new CreatorTurnLimit('Osiągnięto limit zapisów w tej odpowiedzi.');
           await send({ type: 'progress', text: 'Zapisuję zmiany w szkicu.' });
           let data;
           try {
@@ -351,12 +297,12 @@ export function createCreatorAi({
           } catch (error) {
             if (error.code === 'failed-precondition') {
               turn.pendingApproval = null;
-              throw new CreatorTurnLimit('Szkic się zmienił. Odśwież go i ponów polecenie.');
+              throw new CreatorTurnError('Szkic się zmienił. Odśwież go i ponów polecenie.');
             }
             if (error.code !== 'invalid-argument') throw error;
             return { ok: false, error: 'Zmiana nie spełnia zasad zapisu szkicu lub materiału.' };
           }
-          writes++;
+          draftSaved = true;
           draft.data = data;
           await send({ type: 'saved', data });
           return { ok: true };
@@ -377,7 +323,7 @@ export function createCreatorAi({
           inputJsonSchema: z.toJSONSchema(approvalFields, { target: 'draft-07' }),
         },
         async () => {
-          if (!turn.pendingApproval || writes || !approvedPatch)
+          if (!turn.pendingApproval || draftSaved || !approvedPatch)
             return { ok: false, error: 'Brak zgody na zapis tej propozycji.' };
           const result = await write(approvedPatch);
           if (result.ok) {
@@ -405,11 +351,6 @@ export function createCreatorAi({
       // Runs before Genkit dispatches tools, once for each logical model step.
       const trackModelStep = async (modelRequest, options, next) => {
         signal.throwIfAborted();
-        if (encoder.encode(JSON.stringify(modelRequest.messages)).byteLength > MAX_CONTEXT_BYTES)
-          throw new CreatorTurnLimit(
-            'Szkic lub rozmowa są zbyt obszerne, aby kontynuować w tym zadaniu.',
-          );
-
         modelStep++;
         turn.modelMessages = modelRequest.messages.filter(({ role }) => role !== 'system');
         let response;
@@ -475,18 +416,7 @@ export function createCreatorAi({
         }
         const plan = approvalInput.safeParse(approvalPart.toolRequest.input);
         if (!plan.success || !Object.keys(plan.data.patch).length)
-          throw new CreatorTurnLimit('AI nie przygotowało czytelnego planu. Ponów polecenie.');
-        const invalidSource = await sourceError(plan.data.patch);
-        if (invalidSource) {
-          const sourceRequests = modelMessage.content.filter((part) =>
-            [...readTools, ...(search ? [search.tool] : [])].some(
-              (tool) => tool.__action.name === part.toolRequest?.name,
-            ),
-          );
-          if (sourceRequests.length)
-            return { ...response, message: { ...modelMessage, content: sourceRequests } };
-          throw new CreatorTurnLimit(invalidSource);
-        }
+          throw new CreatorTurnError('AI nie przygotowało czytelnego planu. Ponów polecenie.');
         approval = {
           ...plan.data,
           baseline: Object.fromEntries(
@@ -529,10 +459,12 @@ export function createCreatorAi({
           ...(emptyNewDraft && !pendingApproval ? [editDraft] : []),
           askForApproval,
           ...(pendingApproval ? [applyApprovedDraftEdit, discardDraftEdit] : []),
-          ...readTools,
+          ...sourceTools,
+          ...(linkReader ? [linkReader.tool] : []),
           ...(search ? [search.tool] : []),
         ],
-        maxTurns: maxSteps - 1,
+        // Genkit defaults to five tool rounds when maxTurns is omitted.
+        maxTurns: Infinity,
         use: [creatorTurn()],
         abortSignal: signal,
         config: { maxOutputTokens: 4096, store: false },
@@ -549,13 +481,7 @@ export function createCreatorAi({
       if (approval && response.finishReason === 'interrupted') return approvalReply();
       return reply(response.text);
     } catch (error) {
-      if (error instanceof CreatorTurnLimit) return reply(error.message);
-      // Genkit counts tool rounds and stops before running tools in the last
-      // model response. An approval request in that response can still be shown.
-      if (error instanceof GenerationAbortedError && !signal.aborted && modelStep === maxSteps)
-        return approval
-          ? approvalReply()
-          : reply('Osiągnięto limit kroków w tej odpowiedzi. Sprawdź zapisany szkic.');
+      if (error instanceof CreatorTurnError) return reply(error.message);
       console.warn('Creator AI: turn failed', {
         modelStep,
         retriedInvalidJson,
@@ -588,10 +514,7 @@ export function createCreatorAi({
       };
     }
     const { id, conversationId, message } = parsed.data;
-    const signal = AbortSignal.any([
-      AbortSignal.timeout(80_000),
-      ...(connectionSignal ? [connectionSignal] : []),
-    ]);
+    const signal = connectionSignal ?? new AbortController().signal;
     const result = await runtime.conversations({
       owner: request.auth.uid,
       id,

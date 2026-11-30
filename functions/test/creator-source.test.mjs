@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { genkit } from 'genkit/beta';
 import { disableGenkitOTelInitialization } from 'genkit/tracing';
-import { createSourceEvidence } from '../src/creator-ai-source-evidence.mjs';
 import { creatorAiSourceTools } from '../src/creator-ai-sources.mjs';
 import { inspectSourcePdf } from '../src/creator-source-pdf.mjs';
 import { aiChatEventSchema } from '../src/contracts/creator-ai.mjs';
@@ -22,7 +21,6 @@ test('source reading sends the original before the question and reports cache us
   const metadata = { id, name: 'Synthetic.pdf', pages: 2, mimeType: 'application/pdf' };
   const events = [];
   const prompts = [];
-  const evidence = createSourceEvidence();
   let downloads = 0;
   const [list, analyze] = creatorAiSourceTools({
     ai: genkit({}),
@@ -38,7 +36,6 @@ test('source reading sends the original before the question and reports cache us
     signal: new AbortController().signal,
     send: (event) => events.push(aiChatEventSchema.parse(event)),
     accountUsage: (usage) => (usage ? 0.004 : null),
-    evidence,
     analyze: async (prompt) => {
       prompts.push(prompt);
       return {
@@ -76,10 +73,6 @@ test('source reading sends the original before the question and reports cache us
   );
   assert.equal(calls[1].usage.inputTokens, 5000);
   assert.equal(calls[1].usage.costUsd, 0.004);
-  const mentions = [
-    { source: metadata.name, sourceNote: 's. 3', description: 'Nieistniejąca strona.' },
-  ];
-  assert.equal(await evidence.permitsMentions({ mentions }, {}, true, {}), false);
 });
 
 test('source reading enforces attachment and turn budgets before downloading media', async () => {
@@ -100,7 +93,6 @@ test('source reading enforces attachment and turn budgets before downloading med
     signal: new AbortController().signal,
     send: () => {},
     accountUsage: () => null,
-    evidence: createSourceEvidence(),
     analyze: async () => {
       calls++;
       return { output: { findings: [] } };
@@ -119,36 +111,4 @@ test('source reading enforces attachment and turn budgets before downloading med
   assert.match((await analyze(request)).error, /limit odczytów/);
   assert.equal(downloads, 2);
   assert.equal(calls, 2);
-});
-
-test('a source-based mention needs text and a verified page, including after confirmation', async () => {
-  const evidence = createSourceEvidence();
-  const source = { list: async () => [{ name: 'Gazeta.pdf' }] };
-  const mention = {
-    id: 'new-mention',
-    source: 'Gazeta.pdf',
-    sourceNote: 's. 8',
-    description: 'Wzmianka o wyszynku piwa.',
-  };
-  assert.equal(await evidence.permitsMentions({ mentions: [mention] }, {}, true, source), false);
-  evidence.remember('Gazeta.pdf', 8);
-  assert.equal(await evidence.permitsMentions({ mentions: [mention] }, {}, true, source), true);
-  assert.equal(
-    await evidence.permitsMentions(
-      { mentions: [{ ...mention, description: '' }] },
-      {},
-      false,
-      source,
-    ),
-    false,
-  );
-  assert.equal(
-    await evidence.permitsMentions(
-      { mentions: [{ ...mention, sourceNote: 's. 7' }] },
-      {},
-      true,
-      source,
-    ),
-    false,
-  );
 });

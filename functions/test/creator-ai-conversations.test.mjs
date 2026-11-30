@@ -6,6 +6,54 @@ import {
   creatorConversationSources,
 } from '../src/creator-ai-conversations.mjs';
 
+test('a long Genkit conversation keeps its earliest messages and tool results', async () => {
+  const converse = createCreatorConversations(genkit());
+  const options = { owner: 'test-admin', id: 'test-draft', send: () => {} };
+  const result = { text: 'Odpowiedź.' };
+  const sourceResult = {
+    role: 'tool',
+    content: [
+      { toolResponse: { name: 'readSourceLink', ref: 'first-read', output: { ok: true } } },
+    ],
+  };
+  const first = await converse({
+    ...options,
+    message: 'Pierwsza wiadomość.',
+    run: async (session, _onChunk, turn) => {
+      turn.modelMessages = [
+        ...session.getMessages(),
+        {
+          role: 'model',
+          content: [{ toolRequest: { name: 'readSourceLink', ref: 'first-read', input: {} } }],
+        },
+        sourceResult,
+      ];
+      return result;
+    },
+  });
+  const continuing = { ...options, conversationId: first.conversationId };
+  const longText = 'Żółć '.repeat(950).trim();
+  for (let index = 0; index < 13; index++) {
+    await converse({
+      ...continuing,
+      message: `Wiadomość ${index}. ${longText}`,
+      run: async () => ({ text: longText }),
+    });
+  }
+  await converse({
+    ...continuing,
+    message: 'Kontynuuj.',
+    run: async (session) => {
+      const history = session.getMessages();
+      assert.equal(history[0].content[0].text, 'Pierwsza wiadomość.');
+      assert.deepEqual(history[2], sourceResult);
+      assert.equal(history.filter(({ role }) => role === 'user').length, 15);
+      assert.ok(Buffer.byteLength(JSON.stringify(history)) > 160_000);
+      return result;
+    },
+  });
+});
+
 test('search context and readable links come from Genkit messages and search tool results', () => {
   const pasted = 'https://rybnik.eu/wzmianka';
   const found = 'https://biblioteka.example.org/publikacja';

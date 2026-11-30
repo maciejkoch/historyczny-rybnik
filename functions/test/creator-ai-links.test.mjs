@@ -72,10 +72,10 @@ test('URL Context reports token usage and requires a successful retrieval of the
   const input = { link: 1, question: 'Co mówi strona? https://library.example.org/' };
   selected = recordUrl;
   assert.equal((await links.tool(input)).ok, false);
-  assert.equal(links.found([pageUrl]), false);
+  assert.deepEqual(links.citations(), []);
   selected = pageUrl;
   assert.deepEqual(await links.tool(input), { ok: true, url: pageUrl, findings });
-  assert.equal(links.found([pageUrl]), true);
+  assert.deepEqual(links.citations(), [`- [example.com](<${pageUrl}>)`]);
   assert.equal(links.events.at(-1).usage.inputTokens, 100);
   assert.equal(links.events.at(-1).usage.costUsd, 0.001);
 });
@@ -116,15 +116,9 @@ test('catalog records and direct PDF links are routed by type and retain their o
     `- [library.example.org](<${recordUrl}>)`,
     `- [archive.example.net](<${pdfUrl}>) · s. 2`,
   ]);
-
-  const mention = { sourceUrl: pdfUrl, description: 'Wzmianka', sourceNote: 's. 2' };
-  const permits = (value) => links.permitsMentions({ mentions: [value] }, {}, [pdfUrl]);
-  assert.equal(permits(mention), true);
-  assert.equal(permits({ ...mention, sourceNote: 's. 3' }), false);
-  assert.equal(permits({ ...mention, sourceUrl: pageUrl }), false);
 });
 
-test('a catalog result remains a lead and cannot support a mention', async () => {
+test('a metadata-only catalog result is reported without a read citation', async () => {
   const links = reader({
     analyzeUrl: async (url) => ({
       text: JSON.stringify({
@@ -139,7 +133,6 @@ test('a catalog result remains a lead and cannot support a mention', async () =>
   });
   assert.equal(result.ok, false);
   assert.match(result.error, /opis.* publikacji/u);
-  assert.equal(links.found([pageUrl]), false);
   assert.deepEqual(links.citations(), []);
 });
 

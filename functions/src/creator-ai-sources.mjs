@@ -31,7 +31,6 @@ export function creatorAiSourceTools({
   send,
   analyze,
   accountUsage,
-  evidence,
 }) {
   let queue = Promise.resolve();
   let pages = 0;
@@ -119,7 +118,6 @@ export function creatorAiSourceTools({
     };
     signal.throwIfAborted();
     const found = findings?.filter(({ status, detail }) => status === 'found' && detail) ?? [];
-    for (const { page } of found) evidence.remember(metadata.name, page);
     const referencedPages = [
       ...new Set(found.map(({ page }) => page).filter((page) => page !== null)),
     ];
