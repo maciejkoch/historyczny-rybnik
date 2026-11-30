@@ -5,7 +5,8 @@ import { readSourceLinkDescription } from './creator-prompts/sources.mjs';
 import { sourceAnalysisSchema } from './creator-ai-sources.mjs';
 
 const urlPattern = /https?:\/\/[^\s<>"`\[\]{}]+/giu;
-const maxLinks = 8;
+export const MAX_CHAT_LINKS = 8;
+export const PUBLISHER_LINKS_HEADING = '**Bezpośrednie adresy wydawców**';
 const maxReads = 4;
 
 export function publicSourceUrl(value) {
@@ -50,11 +51,37 @@ function pastedUrl(value) {
 export function chatSourceLinks(text) {
   return [
     ...new Set([...text.matchAll(urlPattern)].map(([value]) => pastedUrl(value)).filter(Boolean)),
-  ].slice(0, maxLinks);
+  ].slice(0, MAX_CHAT_LINKS);
+}
+
+export function recentResearchLinks(history) {
+  const heading = `\n\n${PUBLISHER_LINKS_HEADING}\n\n`;
+  for (const { role, text } of history.toReversed()) {
+    if (role !== 'model') continue;
+    const start = text.lastIndexOf(heading);
+    if (start === -1) continue;
+    const urls = text
+      .slice(start + heading.length)
+      .split('\n')
+      .map((line) => /^- <([^<>]+)>$/u.exec(line)?.[1])
+      .map(publicSourceUrl)
+      .filter(Boolean);
+    if (urls.length) return [...new Set(urls)].slice(0, 3);
+  }
+  return [];
+}
+
+export function researchSourcesRequested(message) {
+  const plain = message.normalize('NFD').replace(/\p{M}/gu, '').replace(/ł/giu, 'l').toLowerCase();
+  return (
+    /na podstawie|uzyj|wykorzystaj|skorzystaj|oprzyj|posluz/u.test(plain) &&
+    /adres|link|zrodl|stron|wynik/u.test(plain) &&
+    /znalez|znalaz|wyszuk|research|wynik|poprzedni|wczesniej|tych/u.test(plain)
+  );
 }
 
 const linkInput = z.strictObject({
-  link: z.int().min(1).max(maxLinks),
+  link: z.int().min(1).max(MAX_CHAT_LINKS),
   question: z.string().trim().min(1).max(800),
 });
 
@@ -96,7 +123,7 @@ export function creatorAiLinkTool({
 
   async function read({ link, question }) {
     const url = links[link - 1];
-    if (!url) return failure('Wybierz link podany przez administratora w rozmowie.');
+    if (!url) return failure('Wybierz link z listy źródeł dostępnych w rozmowie.');
     if (reads >= maxReads) return failure('Osiągnięto limit odczytów linków w tej odpowiedzi.');
     reads++;
     const { hostname, pathname } = new URL(url);

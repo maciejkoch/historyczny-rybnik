@@ -7,7 +7,15 @@ import { z } from 'zod';
 import { authorizeCreator, patchCreatorAiDraft, readCreatorAiDraft } from './creator.mjs';
 import { draftDataSchema } from './contracts/creator.mjs';
 import { creatorAiSourceTools, sourceAnalysisSchema } from './creator-ai-sources.mjs';
-import { chatSourceLinks, creatorAiLinkTool, publicSourceUrl } from './creator-ai-links.mjs';
+import {
+  chatSourceLinks,
+  creatorAiLinkTool,
+  MAX_CHAT_LINKS,
+  PUBLISHER_LINKS_HEADING,
+  publicSourceUrl,
+  recentResearchLinks,
+  researchSourcesRequested,
+} from './creator-ai-links.mjs';
 import { creatorAiSearch } from './creator-ai-search.mjs';
 import { createSourceEvidence, sourceRequested } from './creator-ai-source-evidence.mjs';
 import { conversationPrompt, invalidToolJsonPrompt } from './creator-prompts/conversation.mjs';
@@ -136,14 +144,28 @@ export function createCreatorAi({
       .filter(({ role }) => role === 'user')
       .reverse()
       .flatMap(({ text }) => chatSourceLinks(text));
-    const links = [...new Set([...currentLinks, ...recentUserLinks])].slice(0, 8);
+    const researchLinks = recentResearchLinks(history);
+    const useResearchSources = researchLinks.length > 0 && researchSourcesRequested(message);
+    const links = [...new Set([...currentLinks, ...researchLinks, ...recentUserLinks])].slice(
+      0,
+      MAX_CHAT_LINKS,
+    );
     const previousReply = history.at(-1);
     const approvalLinks =
-      /^(?:zatwierdzam|zgadzam si[ęe]|tak|zapisz|dodaj)/iu.test(message) &&
+      /^(?:zatwierdzam|zgadzam si[ęe]|tak\b|zapisz|dodaj)/iu.test(message) &&
       previousReply?.role === 'model'
         ? chatSourceLinks(previousReply.text).filter((url) => links.includes(url))
         : [];
-    const requiredLinks = currentLinks.length ? currentLinks : approvalLinks;
+    const requiredLinks = currentLinks.length
+      ? currentLinks
+      : useResearchSources
+        ? researchLinks
+        : approvalLinks;
+    const editingRequested =
+      /^(?:prosz[ęe][, ]+)?(?:dodaj|dopisz|zapisz|wpisz|uzupe[łl]nij|zmie[ńn]|popraw|ustaw|usu[ńn]|zatwierdzam|zgadzam si[ęe]|tak\b)/iu.test(
+        message,
+      );
+    const onlyResearch = Boolean(webSearch && !editingRequested && !useResearchSources);
     const requiredSource = Boolean(sources && sourceRequested(message, history));
     const maxSteps = requiredSource || links.length || webSearch ? MAX_SOURCE_STEPS : MAX_STEPS;
     const evidence = createSourceEvidence();
@@ -194,7 +216,7 @@ export function createCreatorAi({
       ]
         .map((section) => `\n\n${section}`)
         .join('');
-      const publisherSuffix = `\n\n**Bezpośrednie adresy wydawców**\n\n${publisherLinks.join('\n')}`;
+      const publisherSuffix = `\n\n${PUBLISHER_LINKS_HEADING}\n\n${publisherLinks.join('\n')}`;
       const suffix =
         publisherLinks.length &&
         text.length + sourceSuffix.length + publisherSuffix.length <= AI_MESSAGE_LIMIT
@@ -439,9 +461,21 @@ export function createCreatorAi({
       await send({ type: 'progress', text: 'Analizuję szkic i polecenie.' });
       const response = await ai.generate({
         model: vertexAI.model(MODEL),
-        system: conversationPrompt({ draft, links, emptyNewDraft, searchEnabled: !!search }),
+        system: conversationPrompt({
+          draft,
+          links,
+          researchLinks,
+          useResearchSources,
+          emptyNewDraft,
+          searchEnabled: !!search,
+          onlyResearch,
+        }),
         messages,
-        tools: [editDraft, askForApproval, ...readTools, ...(search ? [search.tool] : [])],
+        tools: [
+          ...(onlyResearch ? [] : [editDraft, askForApproval]),
+          ...readTools,
+          ...(search ? [search.tool] : []),
+        ],
         maxTurns: maxSteps - 1,
         use: [creatorTurn()],
         abortSignal: signal,

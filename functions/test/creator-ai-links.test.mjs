@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { creatorAiLinkTool, chatSourceLinks } from '../src/creator-ai-links.mjs';
+import {
+  creatorAiLinkTool,
+  chatSourceLinks,
+  PUBLISHER_LINKS_HEADING,
+  recentResearchLinks,
+  researchSourcesRequested,
+} from '../src/creator-ai-links.mjs';
 import { sourceRequested } from '../src/creator-ai-source-evidence.mjs';
 import { aiChatEventSchema } from '../src/contracts/creator-ai.mjs';
 
@@ -126,4 +132,23 @@ test('catalog records and direct PDF links are routed by type and retain their o
   assert.equal(permits(mention), true);
   assert.equal(permits({ ...mention, sourceNote: 's. 3' }), false);
   assert.equal(permits({ ...mention, sourceUrl: pageUrl }), false);
+});
+
+test('later turns can refer to the latest publisher addresses, including PDF names with parentheses', () => {
+  const pdf = 'https://archive.example.net/gazeta%20(1).pdf';
+  const publisherSection = `\n\n${PUBLISHER_LINKS_HEADING}\n\n`;
+  const history = [
+    { role: 'model', text: `Wcześniejsze wyniki${publisherSection}- <${recordUrl}>` },
+    {
+      role: 'model',
+      text: `Nowsze wyniki${publisherSection}- <${pdf}>\n- <https://local.internal/private>`,
+    },
+    { role: 'user', text: 'dodaj zmianke' },
+    { role: 'model', text: 'Podaj źródło.' },
+  ];
+  assert.deepEqual(recentResearchLinks(history), [pdf]);
+  assert.deepEqual(recentResearchLinks([{ role: 'model', text: `Zwykły link: ${pdf}` }]), []);
+  assert.equal(researchSourcesRequested('na podstawie tych adresow ktore znalazles'), true);
+  assert.equal(researchSourcesRequested('Wykorzystaj wcześniej znalezione źródła'), true);
+  assert.equal(researchSourcesRequested('Na podstawie załączonego pliku'), false);
 });
