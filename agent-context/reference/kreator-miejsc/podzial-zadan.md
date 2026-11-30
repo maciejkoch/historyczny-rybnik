@@ -44,7 +44,7 @@ Agent Genkit zna model miejsca, aktualny szkic i kontekst rozmowy. Edytuje szkic
 
 Panel AI udostępnia listę, przesyłanie, ponawianie i usuwanie prywatnych PDF-ów oraz obrazów. Pliki pozostają przy miejscu po publikacji i przywróceniu wersji. Usunięcie nowego szkicu usuwa przypisane źródła. Historia rozmowy pozostaje w pamięci edytora.
 
-Agent dobiera potrzebne źródło i zleca Gemini analizę całego wybranego PDF-u do ustalonego limitu stron albo obrazu. Pokazuje postęp, wskazuje źródło i stronę oraz zgłasza problemy. Każdy odczyt mierzy czas, koszt i liczbę tokenów odzyskanych z automatycznego cache. Ekstrakcję tekstu i OCR oceniamy w fazie 11. Odczyt linków i jawny cache kontekstu są odłożone.
+Agent dobiera potrzebne źródło i zleca Gemini analizę całego wybranego PDF-u do ustalonego limitu stron albo obrazu. Pokazuje postęp, wskazuje źródło i stronę oraz zgłasza problemy. Każdy odczyt mierzy czas, koszt i liczbę tokenów odzyskanych z automatycznego cache. Ekstrakcję tekstu i OCR oceniamy w fazie 11. Odczyt linków podanych w czacie dodano osobno po fazie 7. Jawny cache kontekstu pozostaje odłożony.
 
 **Odbiór.** Administrator dodaje PDF i obraz, prosi o wykorzystanie źródeł i sprawdza wskazania stron oraz koszt. Zadaje trzy różne pytania o ten sam PDF w krótkim odstępie i zapisuje czasy, koszty oraz liczbę tokenów z cache osobno dla każdego odczytu. Po ponownym otwarciu, publikacji i przywróceniu źródła pozostają dostępne. Ponowne otwarcie pokazuje pusty czat. Usunięcie testowego nowego szkicu usuwa jego źródła.
 

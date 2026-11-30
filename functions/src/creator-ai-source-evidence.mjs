@@ -1,17 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 
 const filename = /\.(?:pdf|png|jpe?g|webp)\b/iu;
-const attachment =
-  /za[łl][ąa]cz|\b(?:pdf|skan)\b|(?:z|w) (?:tego|tym|dodane\w*) [źz]r[óo]d[łl]|dodane\w* (?:[źz]r[óo]d[łl]|plik|dokument)/iu;
-const confirmation = /^(?:zatwierdzam|zgadzam si[ęe]|tak(?:[,.! ]|$)|zapisz|dodaj tylko)/iu;
-const mentionsAttachment = (text) => filename.test(text) || attachment.test(text);
 const nameKey = (name) => name?.trim().normalize('NFC').toLowerCase();
-
-export function sourceRequested(message, history) {
-  if (mentionsAttachment(message)) return true;
-  if (!confirmation.test(message)) return false;
-  return history.slice(-2).some(({ text }) => mentionsAttachment(text));
-}
 
 export function createSourceEvidence() {
   const records = new Map();
