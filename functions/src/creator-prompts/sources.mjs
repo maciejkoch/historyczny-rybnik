@@ -29,4 +29,4 @@ export function analyzeSourceDescription(maxPages) {
 }
 
 export const readSourceLinkDescription =
-  'Odczytaj publiczne źródło według numeru z listy publicznych linków w rozmowie. Zadaj konkretne pytanie o treść.';
+  'Odczytaj publiczne źródło według dokładnego URL-a z dostępnych źródeł rozmowy. Zadaj konkretne pytanie o treść.';

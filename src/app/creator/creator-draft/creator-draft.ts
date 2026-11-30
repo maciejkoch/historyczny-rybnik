@@ -28,7 +28,6 @@ import { PublicPlaces } from '../../places/public-places';
 import type { Place } from '../../places/place';
 import { validatePublication } from '../../../../functions/src/contracts/publication.mjs';
 import {
-  AI_HISTORY_LIMIT,
   AI_MESSAGE_LIMIT,
   WEB_SEARCH_QUERY_RATE_USD,
   type aiSourceEventSchema,
@@ -243,10 +242,9 @@ function renderChatMarkdown(text: string): string {
                   <div class="chat chat-end">
                     <p class="chat-header mb-1 text-xs font-semibold">Ty</p>
                     <div
-                      class="chat-bubble chat-bubble-primary whitespace-pre-wrap [overflow-wrap:anywhere]"
-                    >
-                      {{ turn.text }}
-                    </div>
+                      class="chat-bubble chat-bubble-primary [overflow-wrap:anywhere] [&_a]:underline"
+                      [innerHTML]="renderUserMessage(turn.text)"
+                    ></div>
                   </div>
                 } @else {
                   <div class="chat chat-start">
@@ -300,6 +298,13 @@ function renderChatMarkdown(text: string): string {
               }
               @for (event of chatSources(); track $index) {
                 <p class="text-sm [overflow-wrap:anywhere]">{{ event.text }}</p>
+              }
+              @if (streamedChatText()) {
+                <p
+                  class="chat-bubble chat-bubble-neutral whitespace-pre-wrap [overflow-wrap:anywhere]"
+                >
+                  {{ streamedChatText() }}
+                </p>
               }
               @if (chatProgress()) {
                 <p class="text-sm" role="status">{{ chatProgress() }}</p>
@@ -514,6 +519,8 @@ export class CreatorDraft {
   readonly busy = signal(false);
   readonly chatMessageLimit = AI_MESSAGE_LIMIT;
   readonly chatInput = signal('');
+  private readonly conversationId = signal<string | undefined>(undefined);
+  readonly streamedChatText = signal('');
   readonly chatWebSearch = signal(false);
   readonly webSearchQueryRate = WEB_SEARCH_QUERY_RATE_USD;
   readonly chatMessages = signal<ChatMessage[]>([]);
@@ -597,6 +604,7 @@ export class CreatorDraft {
       earlyRead: () => {
         this.visibleChatMessages();
         this.chatProgress();
+        this.streamedChatText();
         this.chatSources();
         this.chatError();
         this.chatApproval();
@@ -612,6 +620,9 @@ export class CreatorDraft {
       if (!this.chatProgress()) this.captureChanges();
     });
   }
+  renderUserMessage(text: string): string {
+    return renderChatMarkdown(text);
+  }
   onChatKeydown(event: KeyboardEvent): void {
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
     event.preventDefault();
@@ -624,15 +635,13 @@ export class CreatorDraft {
     if (!draft || !message || this.chatBlocked()) return;
 
     const webSearch = this.chatWebSearch();
-    const pendingApproval = this.chatApproval();
+    const conversationId = this.conversationId();
     this.busy.set(true);
     this.chatError.set('');
     this.chatSources.set([]);
     const controller = new AbortController();
     this.chatController = controller;
-    const history = this.chatMessages()
-      .slice(-AI_HISTORY_LIMIT)
-      .map(({ role, text }) => ({ role, text }));
+    this.streamedChatText.set('');
     let started = false;
     try {
       this.captureChanges();
@@ -649,18 +658,20 @@ export class CreatorDraft {
         {
           id: draft.id,
           message,
-          history,
+          ...(conversationId ? { conversationId } : {}),
           ...(webSearch ? { webSearch } : {}),
-          ...(pendingApproval ? { pendingApproval } : {}),
         },
         (event) => {
           if (event.type === 'progress') this.chatProgress.set(event.text);
+          else if (event.type === 'text') this.streamedChatText.update((text) => text + event.text);
           else if (event.type === 'source') this.chatSources.update((items) => [...items, event]);
           else this.applyAiDraft(event.data);
         },
         controller.signal,
       );
+      this.conversationId.set(result.conversationId);
       this.pendingChatMessage.set(null);
+      this.streamedChatText.set('');
       this.chatMessages.update((turns) => [
         ...turns,
         { role: 'user', text: message },
@@ -697,6 +708,7 @@ export class CreatorDraft {
     } finally {
       this.chatController = null;
       this.pendingChatMessage.set(null);
+      this.streamedChatText.set('');
       this.chatProgress.set('');
       this.busy.set(false);
     }

@@ -4,6 +4,7 @@ import { z } from 'zod';
 export const creatorIntentSchema = z.strictObject({
   action: z.enum(['answer', 'research', 'propose', 'edit', 'approve', 'reject']),
   searchWeb: z.boolean(),
+  searchSites: z.array(z.string().min(1).max(80)).max(5),
   useResearch: z.boolean(),
   useAttachments: z.boolean(),
 });

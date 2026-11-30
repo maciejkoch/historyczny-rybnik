@@ -124,3 +124,50 @@ test('shows the publisher address separately after reading only the Google redir
   assert.deepEqual(search.publisherCitations(), [`- <${publisher}>`]);
   assert.equal(search.citations()[0], `- [wydawca.example.org](<${googleLink}>)`);
 });
+
+test('a domain-scoped search reuses the topic and reports missing sites without unrelated results', async () => {
+  const localArticle = 'https://www.blog.example.org/ratusz';
+  const annotations = [
+    localArticle,
+    'https://www.no-results.example.net/',
+    'https://www.no-results.example.net/tag/ratusz',
+    url,
+  ].map((url) => ({
+    type: 'url_citation',
+    url,
+  }));
+  const search = creatorAiSearch({
+    enabled: true,
+    ai: { dynamicTool: (_config, handler) => handler },
+    message: 'https://blog.example.org/ https://no-results.example.net/',
+    domains: ['blog.example.org', 'no-results.example.net'],
+    previousQueries: ['ratusz'],
+    signal: new AbortController().signal,
+    send: () => {},
+    accountUsage: () => null,
+    generate: async (query) => {
+      assert.deepEqual(JSON.parse(query), {
+        currentQuery: '',
+        previousPublicQueries: ['ratusz'],
+        domains: ['blog.example.org', 'no-results.example.net'],
+      });
+      return {
+        text: 'Wyniki.',
+        raw: {
+          steps: [
+            { type: 'google_search_result', is_error: false },
+            { type: 'model_output', content: [{ annotations }] },
+          ],
+        },
+      };
+    },
+  });
+  const result = await search.tool({});
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.missingSites, ['no-results.example.net']);
+  assert.deepEqual(
+    result.sources.map(({ url }) => url),
+    [localArticle],
+  );
+  assert.deepEqual(search.publisherCitations(), [`- <${localArticle}>`]);
+});

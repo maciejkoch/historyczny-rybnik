@@ -7,15 +7,7 @@ export const WEB_SEARCH_QUERY_RATE_USD = 0.014;
 export const aiChatRequestSchema = creatorIdRequestSchema.extend({
   message: z.string().trim().min(1).max(AI_MESSAGE_LIMIT),
   webSearch: z.boolean().optional(),
-  pendingApproval: z.boolean().optional(),
-  history: z
-    .array(
-      z.strictObject({
-        role: z.enum(['user', 'model']),
-        text: z.string().min(1).max(AI_MESSAGE_LIMIT),
-      }),
-    )
-    .max(AI_HISTORY_LIMIT),
+  conversationId: z.uuid().optional(),
 });
 export const aiSourceEventSchema = z.strictObject({
   type: z.literal('source'),
@@ -31,12 +23,14 @@ export const aiSourceEventSchema = z.strictObject({
 });
 export const aiChatEventSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('progress'), text: z.string() }),
+  z.strictObject({ type: z.literal('text'), text: z.string() }),
   aiSourceEventSchema,
   z.strictObject({ type: z.literal('saved'), data: draftDataSchema }),
 ]);
 export const aiChatReplySchema = z.strictObject({
   text: z.string().min(1).max(AI_MESSAGE_LIMIT),
   approval: z.boolean(),
+  conversationId: z.uuid(),
   costUsd: z.number().nonnegative(),
   costComplete: z.boolean(),
   searchQueries: z.int().nonnegative().nullable().optional(),

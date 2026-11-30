@@ -6,6 +6,7 @@ function permissions(action, state = {}) {
   const intent = creatorIntentSchema.parse({
     action,
     searchWeb: true,
+    searchSites: [],
     useResearch: false,
     useAttachments: false,
   });

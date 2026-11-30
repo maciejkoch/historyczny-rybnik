@@ -3,6 +3,11 @@ import { test } from 'node:test';
 import {
   creatorAiLinkTool,
   chatSourceLinks,
+  homepageDomains,
+  namedSearchSites,
+  publicSearchContext,
+  recentReadLinks,
+  SEARCH_LINKS_HEADING,
   readResearchLinks,
   READ_LINKS_HEADING,
   PUBLISHER_LINKS_HEADING,
@@ -163,4 +168,34 @@ test('a catalog result remains a lead and cannot support a mention', async () =>
   assert.match(result.error, /opis.* publikacji/u);
   assert.equal(links.found([pageUrl]), false);
   assert.deepEqual(links.citations(), []);
+});
+
+test('continuing public research keeps the user topic and earlier verified articles', () => {
+  const history = [
+    { role: 'user', text: 'Informacja z prywatnego załącznika' },
+    { role: 'model', text: 'Odczytałem plik.' },
+    { role: 'user', text: 'ratusz' },
+    {
+      role: 'model',
+      text: `Wyniki\n\n${READ_LINKS_HEADING}\n\n- [PDF](<${pdfUrl}>) · s. 3\n\n${SEARCH_LINKS_HEADING}\n\n- Google`,
+    },
+    { role: 'user', text: 'Sprawdź blogs' },
+    { role: 'model', text: `Nowe wyniki\n\n${PUBLISHER_LINKS_HEADING}\n\n- <${recordUrl}>` },
+  ];
+  assert.deepEqual(publicSearchContext(history), ['ratusz']);
+  assert.deepEqual(recentResearchLinks(history), [recordUrl]);
+  assert.deepEqual(recentReadLinks(history), [pdfUrl]);
+  assert.deepEqual(homepageDomains(['https://www.example.com/', 'https://blog.example.org/']), [
+    'example.com',
+    'blog.example.org',
+  ]);
+  assert.deepEqual(homepageDomains([pdfUrl]), []);
+  assert.deepEqual(
+    namedSearchSites('Przeszukaj Zapomniany Rybnik i Szufladę Małgosi', [
+      'Zapomniany Rybnik',
+      'Szufladę Małgosi',
+      'Niepodany serwis',
+    ]),
+    ['Zapomniany Rybnik', 'Szufladę Małgosi'],
+  );
 });

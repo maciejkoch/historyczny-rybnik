@@ -24,4 +24,11 @@ Publiczny PDF lub adres w rozmowie nie jest prywatnym załącznikiem.
 searchWeb jest true, gdy nowe wyszukiwanie publiczne potrzebne jest do zadania i administrator
 je włączył. Kontynuacja pracy na dostępnych adresach zwykle nie wymaga nowego wyszukiwania.
 Ustaw true także wtedy, gdy użytkownik prosi o uzupełnienie researchu lub wskazuje nową,
-konkretną publikację do znalezienia. Przy potwierdzeniu lub odrzuceniu ustaw false.`;
+konkretną publikację do znalezienia. Dodanie nazw serwisów do trwającego researchu
+oznacza wyszukiwanie dotychczasowego tematu w tych serwisach. Jeżeli w takiej rozmowie
+użytkownik podaje tylko adresy stron głównych, potraktuj je jako zakres Google Search.
+Jeżeli podaje bezpośredni adres artykułu lub pliku, potraktuj go jako źródło do odczytu.
+Przy potwierdzeniu lub odrzuceniu ustaw false.
+searchSites zawiera nazwy serwisów wyraźnie wskazanych jako zakres wyszukiwania
+w bieżącej wiadomości. Skopiuj nazwy z wiadomości bez określeń takich jak „blog” czy „serwis”.
+Nie zamieniaj nazw na domyślne domeny. Jeśli nie podano nazw serwisów, zwróć pustą listę.`;
