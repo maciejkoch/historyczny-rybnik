@@ -1,5 +1,6 @@
 import { performance } from 'node:perf_hooks';
 import { z } from 'zod';
+import { analyzeSourceDescription, listSourcesDescription } from './creator-prompts/sources.mjs';
 import { sourceIdSchema } from './contracts/creator-source.mjs';
 
 const MAX_FILE_PAGES = 30;
@@ -139,7 +140,7 @@ export function creatorAiSourceTools({
   }
 
   return [
-    tool('listSources', 'Sprawdź prywatne źródła bieżącego miejsca.', listInput, async () => {
+    tool('listSources', listSourcesDescription, listInput, async () => {
       await send({ type: 'progress', text: 'Sprawdzam listę źródeł miejsca.' });
       try {
         return { ok: true, sources: await sources.list() };
@@ -148,11 +149,6 @@ export function creatorAiSourceTools({
         return readFailure('Nie udało się odczytać listy źródeł.');
       }
     }),
-    tool(
-      'analyzeSource',
-      `Odczytaj cały wybrany PDF do ${MAX_FILE_PAGES} stron albo obraz. Zadaj pytanie, aby uzyskać istotne fragmenty, numery stron albo informację o problemach z odczytem.`,
-      analysisInput,
-      analyzeSource,
-    ),
+    tool('analyzeSource', analyzeSourceDescription(MAX_FILE_PAGES), analysisInput, analyzeSource),
   ];
 }

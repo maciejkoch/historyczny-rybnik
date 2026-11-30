@@ -1,5 +1,6 @@
 import { performance } from 'node:perf_hooks';
 import { z } from 'zod';
+import { searchWebDescription } from './creator-prompts/search.mjs';
 import { publicSourceUrl } from './creator-ai-links.mjs';
 
 const searchInput = z.strictObject({});
@@ -46,7 +47,7 @@ export function creatorAiSearch({ enabled, ai, message, signal, send, generate, 
   const tool = ai.dynamicTool(
     {
       name: 'searchWeb',
-      description: 'Wyszukaj w Google publiczne źródła dotyczące bieżącej wiadomości użytkownika.',
+      description: searchWebDescription,
       inputJsonSchema: z.toJSONSchema(searchInput, { target: 'draft-07' }),
     },
     async (input) => {

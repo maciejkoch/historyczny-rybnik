@@ -1,6 +1,7 @@
 import { isIP } from 'node:net';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
+import { readSourceLinkDescription } from './creator-prompts/sources.mjs';
 import { sourceAnalysisSchema } from './creator-ai-sources.mjs';
 
 const urlPattern = /https?:\/\/[^\s<>"`\[\]{}]+/giu;
@@ -146,8 +147,7 @@ export function creatorAiLinkTool({
   const tool = ai.dynamicTool(
     {
       name: 'readSourceLink',
-      description:
-        'Odczytaj publiczne źródło według numeru linku administratora. Zadaj konkretne pytanie o treść.',
+      description: readSourceLinkDescription,
       inputJsonSchema: z.toJSONSchema(linkInput, { target: 'draft-07' }),
     },
     (input) => {

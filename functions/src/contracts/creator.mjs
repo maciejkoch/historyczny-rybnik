@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { draftDescription } from '../creator-prompts/editing.mjs';
 import {
   idSchema,
   knownLocationSchema,
@@ -71,9 +72,7 @@ export const draftDataSchema = z
   .extend({
     name: draftText(200),
     slug: draftText(100),
-    description: draftText(20000).describe(
-      'Krótki opis historycznego miejsca dla czytelnika karty. Zawiera informacje o miejscu, bez poleceń, metadanych edycji ani podsumowania zmian.',
-    ),
+    description: draftText(20000).describe(draftDescription),
     tags: z.array(draftTag).max(100).nullish(),
     documentedPeriod: draftPeriod,
     existsToday: draftBoolean,
