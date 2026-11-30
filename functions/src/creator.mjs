@@ -216,10 +216,12 @@ export async function readCreatorAiDraft(db, id) {
   return { data: draftDto(draft).data, existingPlace: place.exists };
 }
 
-export async function patchCreatorAiDraft(db, id, patch, signal) {
+export async function patchCreatorAiDraft(db, id, patch, expectedDraft, signal) {
   return writeDraft(db, id, (current) => {
     signal.throwIfAborted();
     const previous = data(current.data());
+    if (!isDeepStrictEqual(previous, expectedDraft))
+      throw new HttpsError('failed-precondition', 'Draft changed');
     for (const material of patch.materials ?? []) {
       if (
         !previous.materials?.some((stored) =>

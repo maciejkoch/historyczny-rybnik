@@ -1,9 +1,11 @@
 import { performance } from 'node:perf_hooks';
 import { z } from 'zod';
 import { searchWebDescription } from './creator-prompts/search.mjs';
-import { publicSourceUrl, siteKey } from './creator-ai-links.mjs';
+import { namedSearchSites, publicSourceUrl, siteKey } from './creator-ai-links.mjs';
 
-const searchInput = z.strictObject({});
+const searchInput = z.strictObject({
+  sites: z.array(z.string().trim().min(3).max(80)).max(5).optional(),
+});
 const groundingOrigin = 'https://vertexaisearch.cloud.google.com';
 const groundingPath = /^\/grounding-api-redirect\/[A-Za-z0-9_-]+={0,2}$/u;
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
@@ -59,18 +61,17 @@ function searchResults(response, maxCandidates) {
 
 export function creatorAiSearch({
   enabled,
+  canSearch = () => true,
   ai,
   message,
   previousQueries = [],
   domains = [],
-  siteNames = [],
   signal,
   send,
   generate,
   accountUsage,
   fetchRedirect = fetch,
   registerLinks,
-  registerPublications,
 }) {
   if (!enabled) return null;
   let started = false;
@@ -84,17 +85,6 @@ export function creatorAiSearch({
     .trim()
     .slice(0, 400);
 
-  const scope = domains.length ? domains : siteNames;
-  const query =
-    previousQueries.length || scope.length
-      ? JSON.stringify({
-          currentQuery,
-          previousPublicQueries: previousQueries,
-          domains,
-          ...(siteNames.length ? { siteNames } : {}),
-        })
-      : currentQuery;
-
   const tool = ai.dynamicTool(
     {
       name: 'searchWeb',
@@ -103,11 +93,28 @@ export function creatorAiSearch({
     },
     async (input) => {
       signal.throwIfAborted();
-      if (!searchInput.safeParse(input).success || (currentQuery.length < 3 && !domains.length)) {
+      if (!canSearch())
+        return { ok: false, error: 'Skorzystaj ze źródeł zatwierdzonej propozycji.' };
+      const parsed = searchInput.safeParse(input);
+      if (
+        !parsed.success ||
+        (currentQuery.length < 3 && !domains.length && !previousQueries.length)
+      ) {
         return { ok: false, error: 'Wpisz w wiadomości publiczny temat, którego mam szukać.' };
       }
       if (started)
         return { ok: false, error: 'Wyszukiwanie było już uruchomione w tej odpowiedzi.' };
+      const siteNames = domains.length ? [] : namedSearchSites(message, parsed.data.sites ?? []);
+      const scope = domains.length ? domains : siteNames;
+      const query =
+        previousQueries.length || scope.length
+          ? JSON.stringify({
+              currentQuery,
+              previousPublicQueries: previousQueries,
+              domains,
+              ...(siteNames.length ? { siteNames } : {}),
+            })
+          : currentQuery;
       started = true;
       await send({ type: 'progress', text: 'Szukam publicznych źródeł w Google.' });
       signal.throwIfAborted();
@@ -176,10 +183,8 @@ export function creatorAiSearch({
             return [[direct.href, source.title]];
           }),
         );
-        const publications = [...titles].map(([url, title]) => ({ title, url }));
-        registerPublications?.(publications);
-        readableLinks = registerLinks?.(registerPublications ? [...titles.keys()] : publishers);
-        if (registerPublications && readableLinks) {
+        readableLinks = registerLinks?.([...titles.keys()]);
+        if (readableLinks) {
           readableLinks = readableLinks.map((entry) => ({
             ...entry,
             title: titles.get(entry.url),

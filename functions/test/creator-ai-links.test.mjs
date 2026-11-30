@@ -5,13 +5,6 @@ import {
   chatSourceLinks,
   homepageDomains,
   namedSearchSites,
-  publicSearchContext,
-  recentReadLinks,
-  SEARCH_LINKS_HEADING,
-  readResearchLinks,
-  READ_LINKS_HEADING,
-  PUBLISHER_LINKS_HEADING,
-  recentResearchLinks,
 } from '../src/creator-ai-links.mjs';
 import { aiChatEventSchema } from '../src/contracts/creator-ai.mjs';
 
@@ -131,26 +124,6 @@ test('catalog records and direct PDF links are routed by type and retain their o
   assert.equal(permits({ ...mention, sourceUrl: pageUrl }), false);
 });
 
-test('later turns can refer to the latest publisher addresses, including PDF names with parentheses', () => {
-  const pdf = 'https://archive.example.net/gazeta%20(1).pdf';
-  const publisherSection = `\n\n${PUBLISHER_LINKS_HEADING}\n\n`;
-  const history = [
-    { role: 'model', text: `Wcześniejsze wyniki${publisherSection}- <${recordUrl}>` },
-    {
-      role: 'model',
-      text: `Nowsze wyniki${publisherSection}- <${pdf}>\n- <https://local.internal/private>`,
-    },
-    { role: 'user', text: 'dodaj zmianke' },
-    { role: 'model', text: 'Podaj źródło.' },
-  ];
-  assert.deepEqual(recentResearchLinks(history), [pdf]);
-  assert.deepEqual(recentResearchLinks([{ role: 'model', text: `Zwykły link: ${pdf}` }]), []);
-  const proposal =
-    `Proponuję wzmiankę.\n\n${READ_LINKS_HEADING}\n\n- [PDF](<${pdf}>) · s. 3` +
-    `${publisherSection}- <${recordUrl}>`;
-  assert.deepEqual(readResearchLinks(proposal), [pdf]);
-});
-
 test('a catalog result remains a lead and cannot support a mention', async () => {
   const links = reader({
     analyzeUrl: async (url) => ({
@@ -170,21 +143,7 @@ test('a catalog result remains a lead and cannot support a mention', async () =>
   assert.deepEqual(links.citations(), []);
 });
 
-test('continuing public research keeps the user topic and earlier verified articles', () => {
-  const history = [
-    { role: 'user', text: 'Informacja z prywatnego załącznika' },
-    { role: 'model', text: 'Odczytałem plik.' },
-    { role: 'user', text: 'ratusz' },
-    {
-      role: 'model',
-      text: `Wyniki\n\n${READ_LINKS_HEADING}\n\n- [PDF](<${pdfUrl}>) · s. 3\n\n${SEARCH_LINKS_HEADING}\n\n- Google`,
-    },
-    { role: 'user', text: 'Sprawdź blogs' },
-    { role: 'model', text: `Nowe wyniki\n\n${PUBLISHER_LINKS_HEADING}\n\n- <${recordUrl}>` },
-  ];
-  assert.deepEqual(publicSearchContext(history), ['ratusz']);
-  assert.deepEqual(recentResearchLinks(history), [recordUrl]);
-  assert.deepEqual(recentReadLinks(history), [pdfUrl]);
+test('extracts domain and named site scopes only from user input', () => {
   assert.deepEqual(homepageDomains(['https://www.example.com/', 'https://blog.example.org/']), [
     'example.com',
     'blog.example.org',

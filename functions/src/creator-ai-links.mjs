@@ -56,52 +56,6 @@ export function chatSourceLinks(text) {
   ].slice(0, MAX_CHAT_LINKS);
 }
 
-export function recentResearchLinks(history) {
-  const heading = `\n\n${PUBLISHER_LINKS_HEADING}\n\n`;
-  for (const { role, text } of history.toReversed()) {
-    if (role !== 'model') continue;
-    const start = text.lastIndexOf(heading);
-    if (start === -1) continue;
-    const urls = text
-      .slice(start + heading.length)
-      .split('\n')
-      .map((line) => /^- <([^<>]+)>$/u.exec(line)?.[1])
-      .map(publicSourceUrl)
-      .filter(Boolean);
-    if (urls.length) return [...new Set(urls)].slice(0, 3);
-  }
-  return [];
-}
-
-export function readResearchLinks(text) {
-  const heading = `\n\n${READ_LINKS_HEADING}\n\n`;
-  const start = text.lastIndexOf(heading);
-  if (start === -1) return [];
-  return chatSourceLinks(text.slice(start + heading.length).split('\n\n')[0]);
-}
-
-export function recentReadLinks(history) {
-  return [
-    ...new Set(
-      history
-        .toReversed()
-        .filter(({ role }) => role === 'model')
-        .flatMap(({ text }) => readResearchLinks(text)),
-    ),
-  ].slice(0, 3);
-}
-
-export function publicSearchContext(history) {
-  const queries = history.flatMap(({ role, text }, index) =>
-    role === 'user' &&
-    history[index + 1]?.role === 'model' &&
-    history[index + 1].text.includes(`\n\n${SEARCH_LINKS_HEADING}\n\n`)
-      ? [text.replace(urlPattern, ' ').replace(/\s+/gu, ' ').trim().slice(0, 200)]
-      : [],
-  );
-  return [...new Set(queries.filter(Boolean))].slice(-3);
-}
-
 export function homepageDomains(links) {
   const homepages = links.map((link) => new URL(link));
   if (!homepages.every(({ pathname, search }) => pathname === '/' && !search)) return [];
@@ -241,7 +195,6 @@ export function creatorAiLinkTool({
   return {
     tool,
     found: (urls) => urls.some((url) => evidence.has(url)),
-    readUrls: () => [...evidence.keys()],
     citations() {
       return [...evidence].map(([url, pages]) => {
         const numbered = [...pages].filter((page) => page !== null).sort((a, b) => a - b);

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { GenerationAbortedError, generateMiddleware, genkit } from 'genkit/beta';
 import { disableGenkitOTelInitialization } from 'genkit/tracing';
 import { vertexAI } from '@genkit-ai/google-genai';
@@ -12,23 +13,24 @@ import {
   creatorAiLinkTool,
   homepageDomains,
   MAX_CHAT_LINKS,
-  namedSearchSites,
   PUBLISHER_LINKS_HEADING,
   publicSourceUrl,
   READ_LINKS_HEADING,
   SEARCH_LINKS_HEADING,
 } from './creator-ai-links.mjs';
-import { createCreatorConversations } from './creator-ai-conversations.mjs';
+import {
+  createCreatorConversations,
+  creatorConversationSources,
+} from './creator-ai-conversations.mjs';
 import { creatorAiSearch } from './creator-ai-search.mjs';
 import { createSourceEvidence } from './creator-ai-source-evidence.mjs';
-import { creatorIntentSchema, creatorTurnPermissions } from './creator-ai-intent.mjs';
+import { approvedDraftPatch } from './creator-ai-approval.mjs';
 import { conversationPrompt, invalidToolJsonPrompt } from './creator-prompts/conversation.mjs';
 import {
   approvalDescription,
   approvalProposalDescription,
   editDraftDescription,
 } from './creator-prompts/editing.mjs';
-import { intentSystem } from './creator-prompts/intent.mjs';
 import { searchSystem } from './creator-prompts/search.mjs';
 import { sourceSystem, sourceUrlPrompt, sourceUrlSystem } from './creator-prompts/sources.mjs';
 import {
@@ -43,7 +45,6 @@ const MAX_STEPS = 6;
 const MAX_SOURCE_STEPS = 10;
 const MAX_WRITES = 5;
 const MAX_CONTEXT_BYTES = 256_000;
-const intentOutput = { jsonSchema: z.toJSONSchema(creatorIntentSchema, { target: 'draft-07' }) };
 const sourceOutput = { jsonSchema: z.toJSONSchema(sourceAnalysisSchema, { target: 'draft-07' }) };
 const encoder = new TextEncoder();
 const approvalInput = z.strictObject({
@@ -53,6 +54,10 @@ const approvalInput = z.strictObject({
     .max(AI_MESSAGE_LIMIT)
     .refine((text) => text.trim().length > 0)
     .describe(approvalProposalDescription),
+  patch: draftDataSchema,
+});
+const approvalFields = z.strictObject({
+  fields: z.array(z.enum(Object.keys(draftDataSchema.shape))).optional(),
 });
 
 class CreatorTurnLimit extends Error {}
@@ -140,21 +145,29 @@ export function createCreatorAi({
     });
   async function runTurn(db, input, send, connectionSignal, openSources, session, onChunk, turn) {
     const { id, message, webSearch } = input;
-    const state = session.getCustom() ?? {};
-    turn.state = state;
     const messages = session.getMessages();
-    const pendingApproval = state.pendingApproval === true;
+    const pendingApproval = session.getCustom()?.pendingApproval ?? null;
+    const rejected = message === 'Odrzucam przedstawiony plan.';
+    const explicitlyApproved = message === 'Zatwierdzam przedstawiony plan.';
+    turn.pendingApproval = rejected ? null : pendingApproval;
     const draft = await readCreatorAiDraft(db, id);
     const sources = openSources?.(id);
     const currentLinks = chatSourceLinks(message);
-    const recentUserLinks = state.userLinks ?? [];
-    const previouslyReadLinks = state.readLinks ?? [];
-    const researchLinks = [
-      ...new Set([...previouslyReadLinks, ...(state.publications ?? []).map(({ url }) => url)]),
-    ];
-    const searchContext = state.publicQueries ?? [];
-    const scopedDomains = homepageDomains(currentLinks);
-    let maxSteps = MAX_STEPS;
+    const { links: historyLinks, previousQueries } = creatorConversationSources(messages);
+    const proposalLinks =
+      pendingApproval?.patch.mentions
+        ?.filter(
+          (mention) =>
+            !isDeepStrictEqual(
+              mention,
+              pendingApproval.baseline.mentions?.find(({ id }) => id === mention.id),
+            ),
+        )
+        .map(({ sourceUrl }) => publicSourceUrl(sourceUrl)) ?? [];
+    const links = [
+      ...new Set([...proposalLinks, ...currentLinks, ...historyLinks].filter(Boolean)),
+    ].slice(0, MAX_CHAT_LINKS);
+    const maxSteps = sources || links.length || webSearch ? MAX_SOURCE_STEPS : MAX_STEPS;
     const evidence = createSourceEvidence();
     const hasContent = (value) => {
       if (typeof value === 'string') return Boolean(value.trim());
@@ -181,51 +194,18 @@ export function createCreatorAi({
     let retriedInvalidJson = false;
     let modelStep = 0;
     let approval;
-    let approvalSourceLinks = [];
-    let lastSourceResult;
+    let approvedPatch;
     let linkReader;
     let search;
-    const discoveredLinks = [];
-    const discoveredPublications = [];
-    const reply = (text, askForApproval = false) => {
+    const reply = (text, proposal = false) => {
       const citations = linkReader?.citations() ?? [];
-      text = text
-        .split(
+      if (!proposal) {
+        text = text.split(
           /\n(?:\*\*)?(?:Odczytane źródła|Źródła znalezione w Google|Bezpośrednie adresy wydawców)(?:\*\*)?\s*(?=\n|$)/u,
-        )[0]
-        .trim();
+        )[0];
+      }
+      text = text.trim();
       turn.assistantText = text;
-      turn.state = {
-        userLinks: [...new Set([...currentLinks, ...recentUserLinks])].slice(0, MAX_CHAT_LINKS),
-        readLinks: [...new Set([...(linkReader?.readUrls() ?? []), ...previouslyReadLinks])].slice(
-          0,
-          3,
-        ),
-        publications: [
-          ...new Map(
-            [...discoveredPublications, ...(state.publications ?? [])]
-              .reverse()
-              .map((publication) => [publication.url, publication]),
-          ).values(),
-        ]
-          .reverse()
-          .slice(0, MAX_CHAT_LINKS),
-        publicQueries:
-          search?.queries > 0
-            ? [
-                ...new Set(
-                  [
-                    ...searchContext,
-                    message
-                      .replace(/https?:\/\/\S+/giu, ' ')
-                      .trim()
-                      .slice(0, 200),
-                  ].filter(Boolean),
-                ),
-              ].slice(-3)
-            : searchContext,
-        approvalLinks: askForApproval ? approvalSourceLinks : [],
-      };
       const foundOnWeb = search?.citations() ?? [];
       const publisherLinks = search?.publisherCitations() ?? [];
       const sourceSuffix = [
@@ -241,7 +221,7 @@ export function createCreatorAi({
           ? sourceSuffix + publisherSuffix
           : sourceSuffix;
       const withinLimit = text.length + suffix.length <= AI_MESSAGE_LIMIT;
-      if (!withinLimit && suffix.length <= AI_MESSAGE_LIMIT - 100) {
+      if (!proposal && !withinLimit && suffix.length <= AI_MESSAGE_LIMIT - 100) {
         text = 'Odpowiedź AI jest za długa. Poproś o krótszą odpowiedź.';
       }
       if (text.trim() && text.length + suffix.length <= AI_MESSAGE_LIMIT) text += suffix;
@@ -250,94 +230,23 @@ export function createCreatorAi({
           text.length <= AI_MESSAGE_LIMIT
             ? text.trim() || 'AI nie przygotowało odpowiedzi.'
             : 'Odpowiedź AI jest za długa. Poproś o krótszą odpowiedź.',
-        approval: withinLimit && askForApproval,
+        approval: Boolean(turn.pendingApproval),
         costUsd,
         costComplete,
         ...(search?.queries !== undefined ? { searchQueries: search.queries } : {}),
       };
     };
-    const approvalReply = () => reply(approval, true);
-    const noEvidence = () =>
-      reply(
-        writes
-          ? 'Zapisałem dane podane w rozmowie. Brak odczytanego fragmentu źródła, który można potwierdzić dla wzmianki.'
-          : lastSourceResult
-            ? `Brak potwierdzonego fragmentu źródła. ${lastSourceResult}`
-            : 'Nie udało się sprawdzić treści źródła w tej odpowiedzi.',
-      );
+    const approvalReply = () => {
+      turn.pendingApproval = approval;
+      return reply(approval.proposal, true);
+    };
 
     try {
+      if (!pendingApproval && (rejected || explicitlyApproved))
+        return reply('Nie ma oczekującej propozycji zmian.');
+      if (rejected) return reply('Propozycja odrzucona.');
       const { ai, askForApproval } = runtime;
       await send({ type: 'progress', text: 'Analizuję szkic i polecenie.' });
-      const hasPendingApproval = pendingApproval;
-      let intent;
-      try {
-        const plan = await ai.generate({
-          model: vertexAI.model(MODEL),
-          system: `${intentSystem}
-Stan aplikacji: ${JSON.stringify({
-            pendingApproval: hasPendingApproval,
-            webSearch: Boolean(webSearch),
-            hasResearchLinks: researchLinks.length > 0,
-            hasPublicSearchContext: searchContext.length > 0,
-            homepageDomains: scopedDomains,
-          })}`,
-          messages: messages
-            .filter(({ role }) => role === 'user' || role === 'model')
-            .map(({ role, content }, index, turns) => ({
-              role,
-              content: content
-                .filter((part) => part.text)
-                .map(({ text }) => ({
-                  text: index === turns.length - 1 ? text : text.slice(0, 1200),
-                })),
-            }))
-            .filter(({ content }) => content.length)
-            .slice(-12),
-          output: intentOutput,
-          abortSignal: signal,
-          config: { maxOutputTokens: 320, store: false },
-        });
-        accountUsage(plan.usage);
-        intent = creatorIntentSchema.parse(plan.output);
-      } catch {
-        signal.throwIfAborted();
-        costComplete = false;
-        return reply('Nie udało się ustalić, co mam zrobić w tej turze. Spróbuj ponownie.');
-      }
-      if (hasPendingApproval && intent.action === 'reject') return reply('Propozycja odrzucona.');
-      const { confirming, editingRequested, canWrite, canPropose, searchAllowed } =
-        creatorTurnPermissions(intent, {
-          pendingApproval: hasPendingApproval,
-          webSearch,
-          emptyNewDraft,
-        });
-      const approvalLinks = confirming ? (state.approvalLinks ?? []) : [];
-      const useResearchSources =
-        !['approve', 'reject'].includes(intent.action) &&
-        intent.useResearch &&
-        researchLinks.length > 0;
-      const searchDomains = searchAllowed ? scopedDomains : [];
-      const searchSites =
-        searchAllowed && !searchDomains.length ? namedSearchSites(message, intent.searchSites) : [];
-      const sourceLinks = searchAllowed && scopedDomains.length ? [] : currentLinks;
-      const links = [
-        ...new Set([...sourceLinks, ...approvalLinks, ...researchLinks, ...recentUserLinks]),
-      ].slice(0, searchAllowed ? Math.max(sourceLinks.length, MAX_CHAT_LINKS - 3) : MAX_CHAT_LINKS);
-      const requiredLinks = sourceLinks.length
-        ? sourceLinks
-        : confirming
-          ? approvalLinks
-          : useResearchSources && editingRequested
-            ? researchLinks
-            : [];
-      const requiredSource = Boolean(sources && intent.useAttachments);
-      maxSteps = requiredSource || links.length || searchAllowed ? MAX_SOURCE_STEPS : MAX_STEPS;
-
-      const reportSource = (event) => {
-        if (event.type === 'source') lastSourceResult = event.text;
-        return send(event);
-      };
       const analyzePdf = (prompt) =>
         ai.generate({
           model: vertexAI.model(MODEL),
@@ -353,18 +262,18 @@ Stan aplikacji: ${JSON.stringify({
             sources,
             evidence,
             signal,
-            send: reportSource,
+            send,
             accountUsage,
             analyze: analyzePdf,
           })
         : [];
       linkReader =
-        links.length || searchAllowed
+        links.length || webSearch
           ? creatorAiLinkTool({
               ai,
               links,
               signal,
-              send: reportSource,
+              send,
               accountUsage,
               analyzePdfUrl: (url, question) => analyzePublicPdf(pdfAuth, url, question, signal),
               analyzeUrl: (url, question) =>
@@ -378,21 +287,17 @@ Stan aplikacji: ${JSON.stringify({
             })
           : null;
       search = creatorAiSearch({
-        enabled: searchAllowed,
-        registerPublications: (publications) => discoveredPublications.push(...publications),
+        enabled: webSearch && !explicitlyApproved,
+        canSearch: () => !approvedPatch,
         registerLinks: (urls) =>
           urls.flatMap((url) => {
             if (!links.includes(url) && links.length < MAX_CHAT_LINKS) links.push(url);
-            const index = links.indexOf(url);
-            if (index < 0) return [];
-            discoveredLinks.push(url);
-            return [{ url }];
+            return links.includes(url) ? [{ url }] : [];
           }),
         ai,
         message,
-        previousQueries: searchContext,
-        domains: searchDomains,
-        siteNames: searchSites,
+        previousQueries,
+        domains: homepageDomains(currentLinks),
         signal,
         send,
         accountUsage,
@@ -406,54 +311,48 @@ Stan aplikacji: ${JSON.stringify({
           }),
       });
       const readTools = [...sourceTools, ...(linkReader ? [linkReader.tool] : [])];
-      const linksToVerify = () => {
-        if (confirming || sourceLinks.length) return requiredLinks;
-        return editingRequested ? [...requiredLinks, ...discoveredLinks] : requiredLinks;
+      const sourceError = async (patch) => {
+        const mentions = (patch.mentions ?? []).filter(
+          (mention) =>
+            !isDeepStrictEqual(
+              mention,
+              draft.data.mentions?.find(({ id }) => id === mention.id),
+            ),
+        );
+        const publicMentions = mentions.filter((mention) => mention.sourceUrl);
+        const unverified = publicMentions
+          .map(({ sourceUrl }) => publicSourceUrl(sourceUrl))
+          .filter((url) => !url || !links.includes(url) || !linkReader?.found([url]));
+        if (
+          unverified.length ||
+          (publicMentions.length &&
+            !linkReader?.permitsMentions({ mentions: publicMentions }, draft.data, links))
+        )
+          return 'Odczytaj wskazany adres źródła i sprawdź fragment oraz numer strony PDF-u przed zapisem.';
+        const attachments = mentions.filter((mention) => !mention.sourceUrl);
+        if (
+          sources &&
+          !(await evidence.permitsMentions({ mentions: attachments }, draft.data, false, sources))
+        )
+          return 'Odczytaj wskazany załącznik i sprawdź fragment oraz numer strony przed zapisem.';
+        return null;
       };
-      const missingEvidence = () =>
-        (requiredSource && !evidence.found) ||
-        (linksToVerify().length > 0 && !linkReader.found(linksToVerify()));
-      const editDraft = ai.dynamicTool(editToolConfig, (input) => {
-        // Genkit can dispatch several tools in parallel. Keep draft writes in
-        // request order, with a separate queue for each administrator's turn.
+      const write = (patch) => {
         pendingWrites = pendingWrites.then(async () => {
           signal.throwIfAborted();
-          const patch = draftDataSchema.safeParse(input);
-          if (!patch.success || !Object.keys(patch.data).length)
-            return { ok: false, error: 'Nieprawidłowe pola szkicu.' };
-          const attachments = patch.data.mentions?.filter(
-            (mention) => !links.includes(publicSourceUrl(mention.sourceUrl)),
-          );
-          if (
-            (linksToVerify().length > 0 && !linkReader.found(linksToVerify())) ||
-            (linkReader &&
-              !linkReader.permitsMentions(
-                patch.data,
-                draft.data,
-                linksToVerify(),
-                requiredSource,
-              )) ||
-            (sources &&
-              !(await evidence.permitsMentions(
-                { mentions: attachments },
-                draft.data,
-                requiredSource,
-                sources,
-              )))
-          )
-            return {
-              ok: false,
-              error:
-                'Wzmianka potrzebuje odczytanego fragmentu: podaj źródło, adres źródła internetowego, numer strony PDF-u oraz odnalezioną treść.',
-            };
+          const invalidSource = await sourceError(patch);
+          if (invalidSource) return { ok: false, error: invalidSource };
           if (writes >= MAX_WRITES)
             throw new CreatorTurnLimit('Osiągnięto limit zapisów w tej odpowiedzi.');
           await send({ type: 'progress', text: 'Zapisuję zmiany w szkicu.' });
-          signal.throwIfAborted();
           let data;
           try {
-            data = await patchCreatorAiDraft(db, id, patch.data, signal);
+            data = await patchCreatorAiDraft(db, id, patch, draft.data, signal);
           } catch (error) {
+            if (error.code === 'failed-precondition') {
+              turn.pendingApproval = null;
+              throw new CreatorTurnLimit('Szkic się zmienił. Odśwież go i ponów polecenie.');
+            }
             if (error.code !== 'invalid-argument') throw error;
             return { ok: false, error: 'Zmiana nie spełnia zasad zapisu szkicu lub materiału.' };
           }
@@ -463,7 +362,45 @@ Stan aplikacji: ${JSON.stringify({
           return { ok: true };
         });
         return pendingWrites;
+      };
+      const editDraft = ai.dynamicTool(editToolConfig, (input) => {
+        const parsed = draftDataSchema.safeParse(input);
+        if (!parsed.success || !Object.keys(parsed.data).length)
+          return { ok: false, error: 'Nieprawidłowe pola szkicu.' };
+        return write(parsed.data);
       });
+      const applyApprovedDraftEdit = ai.dynamicTool(
+        {
+          name: 'applyApprovedDraftEdit',
+          description:
+            'Zapisz wyłącznie pola oczekującej propozycji zatwierdzone przez użytkownika w bieżącej wiadomości.',
+          inputJsonSchema: z.toJSONSchema(approvalFields, { target: 'draft-07' }),
+        },
+        async () => {
+          if (!turn.pendingApproval || writes || !approvedPatch)
+            return { ok: false, error: 'Brak zgody na zapis tej propozycji.' };
+          const result = await write(approvedPatch);
+          if (result.ok) {
+            turn.pendingApproval = null;
+            approvedPatch = null;
+          }
+          return result;
+        },
+      );
+      const discardDraftEdit = ai.dynamicTool(
+        {
+          name: 'discardDraftEdit',
+          description: 'Odrzuć oczekującą propozycję na prośbę użytkownika.',
+          inputJsonSchema: z.toJSONSchema(z.strictObject({}), { target: 'draft-07' }),
+        },
+        () => {
+          if (modelStep !== 1 || explicitlyApproved)
+            return { ok: false, error: 'Brak decyzji o odrzuceniu propozycji.' };
+          turn.pendingApproval = null;
+          approvedPatch = null;
+          return { ok: true };
+        },
+      );
 
       // Runs before Genkit dispatches tools, once for each logical model step.
       const trackModelStep = async (modelRequest, options, next) => {
@@ -474,6 +411,7 @@ Stan aplikacji: ${JSON.stringify({
           );
 
         modelStep++;
+        turn.modelMessages = modelRequest.messages.filter(({ role }) => role !== 'system');
         let response;
         try {
           response = await next(modelRequest, options);
@@ -510,8 +448,36 @@ Stan aplikacji: ${JSON.stringify({
         const approvalPart = modelMessage?.content.find(
           (part) => part.toolRequest?.name === approvalToolConfig.name,
         );
-        if (!approvalPart) return response;
-        if (missingEvidence()) {
+        const decisions = modelMessage?.content.filter(({ toolRequest }) =>
+          ['applyApprovedDraftEdit', 'discardDraftEdit'].includes(toolRequest?.name),
+        );
+        if (!approvalPart) {
+          const decision = decisions?.[0]?.toolRequest;
+          if (decision?.name === 'applyApprovedDraftEdit' && modelStep === 1) {
+            const parsed = approvalFields.safeParse(decision.input);
+            if (parsed.success) {
+              approvedPatch = approvedDraftPatch(
+                pendingApproval,
+                draft.data,
+                explicitlyApproved ? [] : (parsed.data.fields ?? []),
+              );
+            }
+          }
+          if (decisions?.length > 1)
+            return {
+              ...response,
+              message: {
+                ...modelMessage,
+                content: modelMessage.content.filter((part) => part === decisions[0]),
+              },
+            };
+          return response;
+        }
+        const plan = approvalInput.safeParse(approvalPart.toolRequest.input);
+        if (!plan.success || !Object.keys(plan.data.patch).length)
+          throw new CreatorTurnLimit('AI nie przygotowało czytelnego planu. Ponów polecenie.');
+        const invalidSource = await sourceError(plan.data.patch);
+        if (invalidSource) {
           const sourceRequests = modelMessage.content.filter((part) =>
             [...readTools, ...(search ? [search.tool] : [])].some(
               (tool) => tool.__action.name === part.toolRequest?.name,
@@ -519,22 +485,14 @@ Stan aplikacji: ${JSON.stringify({
           );
           if (sourceRequests.length)
             return { ...response, message: { ...modelMessage, content: sourceRequests } };
-          throw new CreatorTurnLimit(noEvidence().text);
+          throw new CreatorTurnLimit(invalidSource);
         }
-        const plan = approvalInput.safeParse(approvalPart.toolRequest.input);
-        if (!plan.success)
-          throw new CreatorTurnLimit('AI nie przygotowało czytelnego planu. Ponów polecenie.');
-        const citedLinks = chatSourceLinks(plan.data.proposal);
-        if (
-          linksToVerify().length &&
-          (!citedLinks.length || citedLinks.some((url) => !linkReader.found([url])))
-        ) {
-          throw new CreatorTurnLimit(
-            'Nie udało się potwierdzić fragmentów dla wszystkich proponowanych wzmianek. Szczegóły odczytu są dostępne przy odpowiedzi.',
-          );
-        }
-        approval = plan.data.proposal;
-        approvalSourceLinks = citedLinks.filter((url) => linkReader?.found([url]));
+        approval = {
+          ...plan.data,
+          baseline: Object.fromEntries(
+            Object.keys(plan.data.patch).map((field) => [field, draft.data[field]]),
+          ),
+        };
         // A pause must win over every other tool in the same model response.
         return {
           ...response,
@@ -565,26 +523,12 @@ Stan aplikacji: ${JSON.stringify({
       }));
       const generated = ai.generateStream({
         model: vertexAI.model(MODEL),
-        system: conversationPrompt({
-          draft,
-          links,
-          researchLinks,
-          publications: state.publications ?? [],
-          previouslyReadLinks,
-          useResearchSources,
-          emptyNewDraft,
-          searchEnabled: !!search,
-          onlyResearch: intent.action === 'research',
-          confirming,
-          proposalOnly: canPropose && !canWrite,
-          searchDeferred: !!webSearch && !searchAllowed,
-          searchDomains,
-          searchSites,
-        }),
+        system: conversationPrompt(draft.data),
         messages,
         tools: [
-          ...(canWrite ? [editDraft] : []),
-          ...(canPropose ? [askForApproval] : []),
+          ...(emptyNewDraft && !pendingApproval ? [editDraft] : []),
+          askForApproval,
+          ...(pendingApproval ? [applyApprovedDraftEdit, discardDraftEdit] : []),
           ...readTools,
           ...(search ? [search.tool] : []),
         ],
@@ -603,7 +547,6 @@ Stan aplikacji: ${JSON.stringify({
         ({ role }) => role !== 'system',
       );
       if (approval && response.finishReason === 'interrupted') return approvalReply();
-      if (missingEvidence() && (editingRequested || !searchAllowed)) return noEvidence();
       return reply(response.text);
     } catch (error) {
       if (error instanceof CreatorTurnLimit) return reply(error.message);

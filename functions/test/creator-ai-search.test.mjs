@@ -7,7 +7,7 @@ const message = 'Znajdź oficjalną stronę muzeum w Rybniku.';
 const url = 'https://rybnik.eu/muzeum';
 
 test('search is an explicit boolean opt-in and adds no tool by default', () => {
-  const input = { id: 'test-place', message, history: [] };
+  const input = { id: 'test-place', message };
   assert.equal(aiChatRequestSchema.parse(input).webSearch, undefined);
   assert.equal(aiChatRequestSchema.safeParse({ ...input, webSearch: 'true' }).success, false);
   assert.equal(aiChatRequestSchema.parse({ ...input, webSearch: true }).webSearch, true);
@@ -119,7 +119,10 @@ test('shows the publisher address separately after reading only the Google redir
 
   const result = await search.tool({});
   assert.equal(result.ok, true);
-  assert.deepEqual(result.readableLinks, [{ link: 2, url: publisher }]);
+  assert.deepEqual(result.readableLinks, [
+    { link: 2, url: publisher, title: 'wydawca.example.org' },
+    { link: 2, url, title: 'rybnik.eu' },
+  ]);
   assert.deepEqual(requests, [googleLink, rejectedLink]);
   assert.deepEqual(search.publisherCitations(), [`- <${publisher}>`]);
   assert.equal(search.citations()[0], `- [wydawca.example.org](<${googleLink}>)`);
