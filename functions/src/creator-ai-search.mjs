@@ -4,6 +4,29 @@ import { searchWebDescription } from './creator-prompts/search.mjs';
 import { publicSourceUrl } from './creator-ai-links.mjs';
 
 const searchInput = z.strictObject({});
+const groundingOrigin = 'https://vertexaisearch.cloud.google.com';
+const groundingPath = /^\/grounding-api-redirect\/[A-Za-z0-9_-]+={0,2}$/u;
+const redirectStatuses = new Set([301, 302, 303, 307, 308]);
+
+async function publisherAddress(url, signal, fetchRedirect) {
+  const link = new URL(url);
+  if (link.origin !== groundingOrigin || link.search || !groundingPath.test(link.pathname))
+    return null;
+  try {
+    // Read Google's Location header without fetching the destination.
+    const response = await fetchRedirect(link, {
+      redirect: 'manual',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
+    });
+    const destination = redirectStatuses.has(response.status)
+      ? publicSourceUrl(response.headers.get('location'))
+      : null;
+    await response.body?.cancel();
+    return destination && new URL(destination).origin !== groundingOrigin ? destination : null;
+  } catch {
+    return null;
+  }
+}
 
 function searchResults(response) {
   const steps = response.raw?.steps;
@@ -32,11 +55,21 @@ function searchResults(response) {
   };
 }
 
-export function creatorAiSearch({ enabled, ai, message, signal, send, generate, accountUsage }) {
+export function creatorAiSearch({
+  enabled,
+  ai,
+  message,
+  signal,
+  send,
+  generate,
+  accountUsage,
+  fetchRedirect = fetch,
+}) {
   if (!enabled) return null;
   let started = false;
   let queries = null;
   let sources = [];
+  let publisherCitations = [];
   // Use only the current message. The model cannot forward draft or attachment content.
   const query = message
     .replace(/https?:\/\/\S+/giu, ' ')
@@ -72,6 +105,13 @@ export function creatorAiSearch({ enabled, ai, message, signal, send, generate, 
       const costUsd = accountUsage(usage && { ...usage, custom: undefined });
       signal.throwIfAborted();
       const text = response?.text?.trim().slice(0, 2400);
+      if (sources.length && text) {
+        const destinations = await Promise.all(
+          sources.map(({ url }) => publisherAddress(url, signal, fetchRedirect)),
+        );
+        signal.throwIfAborted();
+        publisherCitations = [...new Set(destinations.filter(Boolean))].map((url) => `- <${url}>`);
+      }
       const status = !response
         ? 'Nie udało się wykonać wyszukiwania w Google.'
         : sources.length && text
@@ -99,5 +139,6 @@ export function creatorAiSearch({ enabled, ai, message, signal, send, generate, 
       return started ? queries : undefined;
     },
     citations: () => sources.map(({ url, title }) => `- [${title}](<${url}>)`),
+    publisherCitations: () => publisherCitations,
   };
 }

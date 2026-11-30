@@ -72,3 +72,52 @@ test('search only accepts text from the current message and makes one provider c
   assert.equal(accounted[0].custom, undefined);
   assert.equal(aiSourceEventSchema.parse(events.at(-1)).usage.costUsd, 0.01);
 });
+
+test('shows the publisher address separately after reading only the Google redirect response', async () => {
+  const origin = 'https://vertexaisearch.cloud.google.com';
+  const googleLink = `${origin}/grounding-api-redirect/example_a==`;
+  const rejectedLink = `${origin}/grounding-api-redirect/example_b`;
+  const publisher = 'https://wydawca.example.org/archiwum/artykul';
+  const requests = [];
+  const search = creatorAiSearch({
+    enabled: true,
+    ai: { dynamicTool: (_config, handler) => handler },
+    message,
+    signal: new AbortController().signal,
+    send: () => {},
+    accountUsage: () => null,
+    generate: async () => ({
+      text: 'Ustalenie.',
+      raw: {
+        steps: [
+          { type: 'google_search_result', is_error: false },
+          {
+            type: 'model_output',
+            content: [
+              {
+                annotations: [
+                  { type: 'url_citation', url: googleLink, title: 'wydawca.example.org' },
+                  { type: 'url_citation', url: rejectedLink },
+                  { type: 'url_citation', url },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    }),
+    fetchRedirect: async (target, options) => {
+      assert.equal(options.redirect, 'manual');
+      requests.push(target.href);
+      return new Response(null, {
+        status: 302,
+        headers: { location: target.href === googleLink ? publisher : 'https://internal.local/' },
+      });
+    },
+  });
+
+  assert.equal((await search.tool({})).ok, true);
+  assert.deepEqual(requests, [googleLink, rejectedLink]);
+  assert.deepEqual(search.publisherCitations(), [`- <${publisher}>`]);
+  assert.equal(search.citations()[0], `- [wydawca.example.org](<${googleLink}>)`);
+});

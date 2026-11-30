@@ -185,7 +185,8 @@ export function createCreatorAi({
     const reply = (text, askForApproval = false) => {
       const citations = linkReader?.citations() ?? [];
       const foundOnWeb = search?.citations() ?? [];
-      const suffix = [
+      const publisherLinks = search?.publisherCitations() ?? [];
+      const sourceSuffix = [
         ...(citations.length ? [`**Odczytane źródła**\n\n${citations.join('\n')}`] : []),
         ...(foundOnWeb.length
           ? [`**Źródła znalezione w Google**\n\n${foundOnWeb.join('\n')}`]
@@ -193,6 +194,12 @@ export function createCreatorAi({
       ]
         .map((section) => `\n\n${section}`)
         .join('');
+      const publisherSuffix = `\n\n**Bezpośrednie adresy wydawców**\n\n${publisherLinks.join('\n')}`;
+      const suffix =
+        publisherLinks.length &&
+        text.length + sourceSuffix.length + publisherSuffix.length <= AI_MESSAGE_LIMIT
+          ? sourceSuffix + publisherSuffix
+          : sourceSuffix;
       const withinLimit = text.length + suffix.length <= AI_MESSAGE_LIMIT;
       if (!withinLimit && suffix.length <= AI_MESSAGE_LIMIT - 100) {
         text = 'Odpowiedź AI jest za długa. Poproś o krótszą odpowiedź.';
