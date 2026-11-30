@@ -19,3 +19,5 @@ Prywatne źródła agenta obsługuje `src/creator-source.mjs`: PDF do 20 MiB i 5
 Opcjonalne polecenie `npm run creator:local -- --firebase-cli --genkit-metrics` eksportuje metryki Genkit do Google Cloud Monitoring. Wymaga dostępu operatora do zapisu metryk. Logi i ślady nie są eksportowane.
 
 `src/creator-ai-links.mjs` odczytuje publiczne linki HTTPS z rozmowy. Gemini URL Context odczytuje publiczne strony, a Vertex AI odczytuje PDF-y przekazane przez publiczne adresy plików. Wynik źródłowy wymaga potwierdzonego odczytu, a tokeny odczytu są uwzględniane w szacunku odpowiedzi.
+
+`src/creator-ai-search.mjs` opcjonalnie udostępnia Google Search w bieżącym żądaniu czatu. Wysyła do osobnego wywołania Gemini temat z bieżącej wiadomości, zbiera cytowane źródła i raportuje liczbę zapytań.

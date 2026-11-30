@@ -102,6 +102,12 @@ Bezpośredni publiczny adres ze ścieżką zakończoną `.pdf` trafia do Vertex 
 
 Treść dokumentu dociera do pętli edycji jako ograniczone wyniki analizy. Wzmianka z podanym w czacie adresem wymaga potwierdzonego fragmentu i numeru strony, jeśli wskazany adres prowadzi bezpośrednio do pliku z rozszerzeniem `.pdf`. Wzmianka zachowuje adres podany przez administratora. Szacunek pokazuje koszt odczytu w szczegółach, koszcie odpowiedzi i sumie rozmowy. Tokeny treści z URL Context wchodzą do szacunku według stawki wejściowej. Linki nie tworzą plików w Storage ani wpisów w rejestrze prywatnych źródeł.
 
+### Wyszukiwanie w internecie
+
+Domyślnie wyłączony checkbox „Szukaj w internecie” działa w obrębie otwartego czatu. Backend udostępnia narzędzie Google Search wyłącznie przy `webSearch: true` w bieżącym żądaniu. Narzędzie działa w osobnym wywołaniu Gemini i może je uruchomić raz na turę. Wyszukiwanie dostaje maksymalnie 400 znaków bieżącej wiadomości po usunięciu adresów URL. Narzędzie nie przyjmuje argumentów od agenta. Historia, szkic i załączniki pozostają poza wywołaniem wyszukiwania.
+
+Odpowiedź może zawierać do trzech adresów odczytanych z metadanych Google. Agent traktuje wyniki jako niezaufane treści. Szacunek modelu obejmuje dodatkowe wywołanie z wyszukiwaniem, a panel pokazuje liczbę zgłoszonych zapytań oraz opłatę według stawki po wyczerpaniu wspólnego miesięcznego limitu. Bezpośredni odczyt podanych linków jest dostępny niezależnie od checkboxa. [Cennik Google Cloud](https://cloud.google.com/model-garden/pricing).
+
 ## Schemat miejsca
 
 Aktualny kontrakt katalogu, publicznej projekcji i prywatnego warsztatu oraz przykład rekordu opisuje [schemat miejsca](agent-context/reference/place-schema.md). Źródłem prawdy są schematy w kodzie.

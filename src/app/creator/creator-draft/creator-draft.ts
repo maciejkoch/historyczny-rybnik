@@ -30,6 +30,7 @@ import { validatePublication } from '../../../../functions/src/contracts/publica
 import {
   AI_HISTORY_LIMIT,
   AI_MESSAGE_LIMIT,
+  WEB_SEARCH_QUERY_RATE_USD,
   type aiSourceEventSchema,
 } from '../../../../functions/src/contracts/creator-ai.mjs';
 
@@ -43,6 +44,7 @@ type ChatMessage =
       html: string;
       costUsd: number;
       costComplete: boolean;
+      searchQueries?: number | null;
       sources: SourceEvent[];
     };
 
@@ -284,6 +286,14 @@ function renderChatMarkdown(text: string): string {
                           (niepełne dane)
                         }
                       </p>
+                      @if (turn.searchQueries === null) {
+                        <p class="text-xs">Google Search · brak danych o liczbie zapytań</p>
+                      } @else if (turn.searchQueries) {
+                        <p class="text-xs">
+                          Zapytania Google: {{ turn.searchQueries }} · po wyczerpaniu limitu
+                          {{ turn.searchQueries * webSearchQueryRate | number: '1.3-3' }} USD
+                        </p>
+                      }
                     </div>
                   </div>
                 }
@@ -324,6 +334,22 @@ function renderChatMarkdown(text: string): string {
                     Odrzuć
                   </button>
                 </div>
+              }
+              <label class="flex w-fit cursor-pointer items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  class="checkbox checkbox-sm checkbox-primary"
+                  [checked]="chatWebSearch()"
+                  [disabled]="chatBlocked()"
+                  [attr.aria-describedby]="chatWebSearch() ? 'creator-search-help' : null"
+                  (change)="chatWebSearch.set($any($event.target).checked)"
+                />
+                Szukaj w internecie
+              </label>
+              @if (chatWebSearch()) {
+                <p id="creator-search-help" class="text-xs">
+                  Podaj w wiadomości publiczny temat do wyszukania w Google.
+                </p>
               }
               <form class="flex items-end gap-2" (submit)="$event.preventDefault(); sendAi()">
                 <textarea
@@ -488,6 +514,8 @@ export class CreatorDraft {
   readonly busy = signal(false);
   readonly chatMessageLimit = AI_MESSAGE_LIMIT;
   readonly chatInput = signal('');
+  readonly chatWebSearch = signal(false);
+  readonly webSearchQueryRate = WEB_SEARCH_QUERY_RATE_USD;
   readonly chatMessages = signal<ChatMessage[]>([]);
   private readonly pendingChatMessage = signal<ChatMessage | null>(null);
   private readonly chatScroll = viewChild<ElementRef<HTMLElement>>('chatScroll');
@@ -595,6 +623,7 @@ export class CreatorDraft {
     const draft = this.draft();
     if (!draft || !message || this.chatBlocked()) return;
 
+    const webSearch = this.chatWebSearch();
     this.busy.set(true);
     this.chatError.set('');
     this.chatSources.set([]);
@@ -616,7 +645,7 @@ export class CreatorDraft {
       this.pendingChatMessage.set({ role: 'user', text: message });
       this.chatProgress.set('Uruchamiam AI…');
       const result = await this.creator.chat(
-        { id: draft.id, message, history },
+        { id: draft.id, message, history, ...(webSearch ? { webSearch } : {}) },
         (event) => {
           if (event.type === 'progress') this.chatProgress.set(event.text);
           else if (event.type === 'source') this.chatSources.update((items) => [...items, event]);
@@ -634,6 +663,7 @@ export class CreatorDraft {
           html: renderChatMarkdown(result.text),
           costUsd: result.costUsd,
           costComplete: result.costComplete,
+          searchQueries: result.searchQueries,
           sources: this.chatSources(),
         },
       ]);
