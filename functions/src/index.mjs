@@ -1,11 +1,19 @@
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
+import { creatorSourceBucket } from './creator-source-registry.mjs';
+import {
+  listCreatorSources,
+  openCreatorSources,
+  removeCreatorSource,
+  uploadCreatorSource,
+} from './creator-source.mjs';
 import { uploadCreatorMaterial } from './creator-material.mjs';
 import { onCall, onRequest } from 'firebase-functions/v2/https';
 import { readLocations } from './service.mjs';
 import { publicWeb } from './public-web.mjs';
 initializeApp();
+const sourceBucket = creatorSourceBucket();
 const db = getFirestore('places-dev');
 const options = {
   region: 'europe-central2',
@@ -53,7 +61,19 @@ import {
 export const placesDevCreatorList = onCall(options, (request) => listCreatorPlaces(db, request));
 export const placesDevCreatorCreate = onCall(options, (request) => createCreatorDraft(db, request));
 export const placesDevCreatorOpen = onCall(options, (request) => openCreatorDraft(db, request));
-export const placesDevCreatorDelete = onCall(options, (request) => deleteCreatorDraft(db, request));
+export const placesDevCreatorDelete = onCall({ ...options, timeoutSeconds: 60 }, (request) =>
+  deleteCreatorDraft(db, request, undefined, sourceBucket),
+);
+export const placesDevCreatorSourceList = onCall(options, (request) =>
+  listCreatorSources(db, request),
+);
+export const placesDevCreatorSourceUpload = onCall(
+  { ...options, memory: '512MiB', timeoutSeconds: 60, concurrency: 2 },
+  (request) => uploadCreatorSource(db, sourceBucket, request),
+);
+export const placesDevCreatorSourceRemove = onCall(options, (request) =>
+  removeCreatorSource(db, sourceBucket, request),
+);
 
 export const placesDevCreatorSave = onCall(options, (request) => saveCreatorDraft(db, request));
 export const placesDevCreatorUpload = onCall(
@@ -80,6 +100,12 @@ export const placesDevCreatorAi = onCall(
   { ...options, memory: '512MiB', timeoutSeconds: 100, concurrency: 2, maxInstances: 2 },
   async (request, response) => {
     const { runCreatorAi } = await import('./creator-ai.mjs');
-    return runCreatorAi(db, request, (event) => response.sendChunk(event), response.signal);
+    return runCreatorAi(
+      db,
+      request,
+      (event) => response.sendChunk(event),
+      response.signal,
+      (id) => openCreatorSources(db, sourceBucket, id),
+    );
   },
 );

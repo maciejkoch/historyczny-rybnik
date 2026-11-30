@@ -13,10 +13,12 @@ import {
 } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { Marked } from 'marked';
+import type { z } from 'zod';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { PanelLayout } from '../../atlas/panel-layout';
 import { PortalHeader } from '../../layout/portal-header/portal-header';
 import { Creator, CreatorDraft as Draft } from '../creator';
+import { CreatorSources } from './creator-sources';
 import { DraftForm } from './draft-form';
 import { ConfirmDialog } from '../../shared/confirm-dialog/confirm-dialog';
 import { Account } from '../../places/account';
@@ -28,11 +30,21 @@ import { validatePublication } from '../../../../functions/src/contracts/publica
 import {
   AI_HISTORY_LIMIT,
   AI_MESSAGE_LIMIT,
+  type aiSourceEventSchema,
 } from '../../../../functions/src/contracts/creator-ai.mjs';
+
+type SourceEvent = z.infer<typeof aiSourceEventSchema>;
 
 type ChatMessage =
   | { role: 'user'; text: string }
-  | { role: 'model'; text: string; html: string; costUsd: number; costComplete: boolean };
+  | {
+      role: 'model';
+      text: string;
+      html: string;
+      costUsd: number;
+      costComplete: boolean;
+      sources: SourceEvent[];
+    };
 
 function escapeChatText(text: string): string {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -61,6 +73,7 @@ function renderChatMarkdown(text: string): string {
     PanelLayout,
     PortalHeader,
     DraftForm,
+    CreatorSources,
     ConfirmDialog,
     PlaceDetailsPanel,
     DecimalPipe,
@@ -147,7 +160,7 @@ function renderChatMarkdown(text: string): string {
                 <li>
                   <button
                     type="button"
-                    [disabled]="busy() || !!form()?.uploading()"
+                    [disabled]="busy() || !!form()?.uploading() || !!sourcePanel()?.working()"
                     (click)="actionsMenu.open = false; requestAction('delete')"
                   >
                     Usuń szkic
@@ -241,6 +254,30 @@ function renderChatMarkdown(text: string): string {
                         class="space-y-2 [overflow-wrap:anywhere] [&_a]:underline [&_code]:rounded [&_code]:bg-base-300 [&_code]:px-1 [&_li]:my-1 [&_ol]:list-decimal [&_ol]:ps-5 [&_pre]:whitespace-pre-wrap [&_ul]:list-disc [&_ul]:ps-5"
                         [innerHTML]="turn.html"
                       ></div>
+                      @if (turn.sources.length) {
+                        <details class="mt-2 text-xs">
+                          <summary class="cursor-pointer">Odczyt źródeł</summary>
+                          <ul class="mt-1 list-disc space-y-1 ps-4">
+                            @for (event of turn.sources; track $index) {
+                              <li>
+                                {{ event.text }}
+                                @if (event.usage; as usage) {
+                                  <p>
+                                    Czas analizy {{ usage.elapsedMs / 1000 | number: '1.1-2' }} s
+                                    @if (usage.inputTokens !== null) {
+                                      · Tokeny z cache {{ usage.cachedInputTokens | number }} z
+                                      {{ usage.inputTokens | number }} wejściowych
+                                    }
+                                    @if (usage.costUsd !== null) {
+                                      · Szacunek analizy {{ usage.costUsd | number: '1.0-6' }} USD
+                                    }
+                                  </p>
+                                }
+                              </li>
+                            }
+                          </ul>
+                        </details>
+                      }
                       <p class="mt-2 text-xs">
                         Szacunek odpowiedzi: {{ turn.costUsd | number: '1.0-6' }} USD
                         @if (!turn.costComplete) {
@@ -251,13 +288,22 @@ function renderChatMarkdown(text: string): string {
                   </div>
                 }
               }
+              @for (event of chatSources(); track $index) {
+                <p class="text-sm [overflow-wrap:anywhere]">{{ event.text }}</p>
+              }
               @if (chatProgress()) {
                 <p class="text-sm" role="status">{{ chatProgress() }}</p>
               }
               @if (chatError()) {
-                <p class="text-sm text-error" role="alert">{{ chatError() }}</p>
+                <p
+                  class="rounded-box bg-error px-3 py-2 text-sm font-medium text-error-content"
+                  role="alert"
+                >
+                  {{ chatError() }}
+                </p>
               }
             </div>
+            <app-creator-sources [draftId]="draft()!.id" [blocked]="busy()" />
             <div class="shrink-0 space-y-2 border-t border-base-300 bg-base-100 p-3">
               @if (chatApproval()) {
                 <div class="flex flex-wrap gap-2">
@@ -452,6 +498,8 @@ export class CreatorDraft {
   readonly chatApproval = signal(false);
   readonly chatError = signal('');
   readonly chatProgress = signal('');
+  readonly chatSources = signal<SourceEvent[]>([]);
+  readonly sourcePanel = viewChild(CreatorSources);
   readonly chatCost = computed(() =>
     this.chatMessages().reduce(
       (total, turn) => total + (turn.role === 'model' ? turn.costUsd : 0),
@@ -463,7 +511,11 @@ export class CreatorDraft {
     this.chatMessages().every((turn) => turn.role === 'user' || turn.costComplete),
   );
   readonly chatBlocked = computed(
-    () => this.busy() || !this.form()?.ready() || !!this.form()?.uploading(),
+    () =>
+      this.busy() ||
+      !!this.sourcePanel()?.working() ||
+      !this.form()?.ready() ||
+      !!this.form()?.uploading(),
   );
   private chatController: AbortController | null = null;
   readonly action = signal<'publish' | 'restore' | 'unpublish' | 'delete'>('publish');
@@ -482,7 +534,8 @@ export class CreatorDraft {
     () =>
       ({
         publish: 'Czy na pewno opublikować zapisany szkic?',
-        delete: 'Szkic zostanie usunięty. Tej operacji nie można cofnąć.',
+        delete:
+          'Szkic i przypisane do niego prywatne źródła zostaną usunięte. Tej operacji nie można cofnąć.',
         restore:
           'Nieopublikowane zmiany w szkicu zostaną utracone. Szkic będzie zawierał aktualną wersję opublikowaną.',
         unpublish:
@@ -516,6 +569,7 @@ export class CreatorDraft {
       earlyRead: () => {
         this.visibleChatMessages();
         this.chatProgress();
+        this.chatSources();
         this.chatError();
         this.chatApproval();
         const element = this.chatScroll()?.nativeElement;
@@ -543,6 +597,7 @@ export class CreatorDraft {
 
     this.busy.set(true);
     this.chatError.set('');
+    this.chatSources.set([]);
     const controller = new AbortController();
     this.chatController = controller;
     const history = this.chatMessages()
@@ -564,6 +619,7 @@ export class CreatorDraft {
         { id: draft.id, message, history },
         (event) => {
           if (event.type === 'progress') this.chatProgress.set(event.text);
+          else if (event.type === 'source') this.chatSources.update((items) => [...items, event]);
           else this.applyAiDraft(event.data);
         },
         controller.signal,
@@ -578,8 +634,10 @@ export class CreatorDraft {
           html: renderChatMarkdown(result.text),
           costUsd: result.costUsd,
           costComplete: result.costComplete,
+          sources: this.chatSources(),
         },
       ]);
+      this.chatSources.set([]);
       if (!decision) this.chatInput.set('');
       this.chatApproval.set(result.approval);
       await this.refreshPlaceStatus();
@@ -820,7 +878,7 @@ export class CreatorDraft {
     );
   }
   requestAction(action: 'publish' | 'restore' | 'unpublish' | 'delete'): void {
-    if (this.busy()) return;
+    if (this.busy() || this.sourcePanel()?.working()) return;
     this.action.set(action);
     this.busy.set(true);
     this.actionDialog().open();

@@ -36,13 +36,13 @@ AI jest asystentem tworzenia i edycji aktualnie otwartego miejsca. Zna aktualny 
 
 AI rozumie kontekst bieżącej rozmowy i wykorzystuje go do interpretowania poleceń, takich jak „dodaj wzmiankę”, „zrób wycinek ze skanu na stronie 5” czy „uzupełnij źródło tej wzmianki”. Powinno ograniczać zmiany do wskazanego zakresu. Gdy nie da się jednoznacznie ustalić intencji albo obiektu zmiany, prosi o doprecyzowanie. Nie wymyśla nieznanych danych.
 
-Administrator przekazuje polecenia w rozmowie, może wkleić jeden lub wiele linków bezpośrednio do wiadomości i załączyć PDF-y. AI korzysta z rozmowy, podanych linków, dokumentów i bieżącego formularza. Wskazuje, które źródła odczytało, a których nie udało się otworzyć; niedostępność jednego źródła nie oznacza automatycznie niedostępności pozostałych. Samodzielne wyszukiwanie w internecie nie jest wymagane w MVP i może zostać dodane później.
+Administrator przekazuje polecenia w rozmowie i dodaje prywatne PDF-y lub obrazy przyciskiem „Dodaj źródła”. AI korzysta z rozmowy, bieżącego formularza i plików potrzebnych do zadania. Wskazuje wykorzystane źródła, znane numery stron i problemy z odczytem. Odczyt linków i samodzielne wyszukiwanie w internecie są odłożone.
 
 Historia rozmowy jest zachowana w bieżącej sesji edycji, lecz nie jest trwale zapisywana. Po ponownym otwarciu miejsca czat jest pusty, a formularz zawiera zapisany szkic.
 
 ### Dokumenty i skany
 
-Załączone PDF-y pozostają przypisane do szkicu i są dostępne przy kolejnym otwarciu edytora. Panel pokazuje dokumenty i umożliwia ich usuwanie. Cykl życia dokumentów po publikacji, przywróceniu wersji i usunięciu szkicu wymaga rozstrzygnięcia technicznego.
+Prywatne źródła pozostają przypisane do miejsca przy kolejnym otwarciu edytora, publikacji i przywróceniu wersji. Lista pod rozmową pokazuje pliki i stan przesyłania oraz umożliwia ponowienie operacji i usuwanie. Usunięcie nowego szkicu usuwa jego źródła.
 
 AI może przeanalizować wielostronicowy PDF, wybrać właściwą stronę i przygotować pełny skan z ramką wokół właściwego fragmentu. Jeżeli wynika to z polecenia lub kontekstu, dodaje materiał i wiąże go z właściwą wzmianką. Administrator ocenia rezultat. W formularzu nie rysuje ręcznie ramki.
 
@@ -94,14 +94,14 @@ Szkic jest wspólny dla administratorów. Ręczne zmiany zapisują się automaty
 
 Przycisk „Publikuj” publikuje zapisany szkic: tworzy publiczną kartę nowego miejsca albo zastępuje opublikowaną wersję istniejącego. Przed publikacją aplikacja sprawdza dane wymagane przez kontrakt. Miejsce można opublikować bez lokalizacji, zdjęcia i innych niewymaganych danych.
 
-„Przywróć opublikowaną wersję” odrzuca nieopublikowane zmiany istniejącego miejsca i przywraca jego publiczne dane, w tym lokalizację i materiały. Dokumenty PDF i historia rozmowy są odrębnymi zagadnieniami: historia nie jest trwale zapisywana; sposób traktowania PDF-ów przy przywracaniu wymaga decyzji.
+„Przywróć opublikowaną wersję” odrzuca nieopublikowane zmiany istniejącego miejsca i przywraca jego publiczne dane, w tym lokalizację i materiały. Prywatne źródła zachowują przypisanie do miejsca. Historia rozmowy pozostaje w pamięci otwartego edytora.
 
 ## Scenariusze
 
 ### Nowe miejsce
 
 1. Administrator wybiera „Dodaj nowe miejsce”.
-2. Wprowadza dane ręcznie lub przekazuje AI polecenia, linki i PDF-y.
+2. Wprowadza dane ręcznie lub przekazuje AI polecenia oraz dodaje PDF-y lub obrazy.
 3. Jeśli szkic jest pusty, agent uzupełnia go od razu, a formularz i karta pokazują kolejne zapisy.
 4. Gdy administrator zleci nowe zmiany w uzupełnionym szkicu, agent najpierw uzyskuje zgodę na ich zakres.
 5. Administrator sprawdza zapisany szkic i publikuje go osobną akcją.
@@ -119,9 +119,9 @@ Przycisk „Publikuj” publikuje zapisany szkic: tworzy publiczną kartę noweg
 - Administrator może znaleźć miejsce, otworzyć jego szkic, utworzyć nowe miejsce i usunąć nieopublikowany nowy szkic.
 - Formularz obsługuje dane aktualnego modelu miejsca, wzmianki, materiały i lokalizację.
 - Szkic zapisuje się automatycznie i jest dostępny po ponownym otwarciu; błędy zapisu nie są prezentowane jako sukces.
-- PDF-y pozostają dostępne przy ponownym otwarciu; historia rozmowy nie jest odtwarzana.
+- Prywatne źródła pozostają dostępne. Po ponownym otwarciu miejsca rozmowa jest pusta.
 - Agent otrzymuje stałe instrukcje o celu i kontekście projektu. Administrator może z listy miejsc zapisać lub przywrócić wspólne dodatkowe wskazówki, które działają bez wydania aplikacji i nie omijają zabezpieczeń.
-- AI rozumie cel pracy, model, aktualny formularz i kontekst bieżącej rozmowy; korzysta z podanych linków i PDF-ów.
+- AI rozumie cel pracy, model, aktualny formularz i kontekst bieżącej rozmowy; korzysta z wybranych PDF-ów i obrazów przypisanych do miejsca i wskazuje istotne strony.
 - AI może przygotować skan z ramką bez ręcznego rysowania jej w formularzu.
 - Agent zaczyna od razu na nowym pustym szkicu. Przy uzupełnionym szkicu opowiada krótko o zamierzonych zmianach i czeka na zgodę. Rozumie częściową zgodę opisaną w rozmowie.
 - Formularz jest tylko do odczytu podczas aktywnej pracy AI. Formularz i podgląd pokazują zapisane zmiany.
