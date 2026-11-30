@@ -1,25 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 
 const filename = /\.(?:pdf|png|jpe?g|webp)\b/iu;
-const attachment =
-  /za[łl][ąa]cz|\b(?:pdf|skan)\b|(?:z|w) (?:tego|tym|dodane\w*) [źz]r[óo]d[łl]|dodane\w* (?:[źz]r[óo]d[łl]|plik|dokument)/iu;
-const confirmation = /^(?:zatwierdzam|zgadzam si[ęe]|tak(?:[,.! ]|$)|zapisz|dodaj tylko)/iu;
-const explicitAttachment = /za[łl][ąa]cz|dodane\w* (?:[źz]r[óo]d[łl]|plik|dokument)/iu;
-const webUrl = /https?:\/\/[^\s<>"\]]+/giu;
-const mentionsAttachment = (text, hasRecentLink = false) => {
-  const withoutUrls = text.replace(webUrl, '');
-  if (filename.test(withoutUrls) || explicitAttachment.test(withoutUrls)) return true;
-  return !hasRecentLink && withoutUrls === text && attachment.test(text);
-};
 const nameKey = (name) => name?.trim().normalize('NFC').toLowerCase();
-
-export function sourceRequested(message, history) {
-  const recent = history.slice(-2);
-  const hasRecentLink = recent.some(({ text }) => /https?:\/\//iu.test(text));
-  if (mentionsAttachment(message, hasRecentLink)) return true;
-  if (!confirmation.test(message)) return false;
-  return recent.some(({ text }) => mentionsAttachment(text, hasRecentLink));
-}
 
 export function createSourceEvidence() {
   const records = new Map();

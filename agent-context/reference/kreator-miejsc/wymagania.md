@@ -36,7 +36,7 @@ AI jest asystentem tworzenia i edycji aktualnie otwartego miejsca. Zna aktualny 
 
 AI rozumie kontekst bieżącej rozmowy i wykorzystuje go do interpretowania poleceń, takich jak „dodaj wzmiankę”, „zrób wycinek ze skanu na stronie 5” czy „uzupełnij źródło tej wzmianki”. Powinno ograniczać zmiany do wskazanego zakresu. Gdy nie da się jednoznacznie ustalić intencji albo obiektu zmiany, prosi o doprecyzowanie. Nie wymyśla nieznanych danych.
 
-Administrator przekazuje polecenia w rozmowie i dodaje prywatne PDF-y lub obrazy przyciskiem „Dodaj źródła”. AI korzysta z rozmowy, bieżącego formularza i plików potrzebnych do zadania. Wskazuje wykorzystane źródła, znane numery stron i problemy z odczytem. Administrator może też podać publiczny link HTTPS w rozmowie. Agent wskazuje użyty adres i zgłasza problemy z dostępem. Samodzielne wyszukiwanie w internecie pozostaje odłożone.
+Administrator przekazuje polecenia w rozmowie i dodaje prywatne PDF-y lub obrazy przyciskiem „Dodaj źródła”. AI korzysta z rozmowy, bieżącego formularza i plików potrzebnych do zadania. Wskazuje wykorzystane źródła, znane numery stron i problemy z odczytem. Administrator może też podać publiczny link HTTPS w rozmowie. Agent wskazuje użyty adres i zgłasza problemy z dostępem. Administrator może też włączyć wyszukiwanie publicznego tematu w Google dla rozmowy. Opcja jest domyślnie wyłączona.
 
 Historia rozmowy jest zachowana w bieżącej sesji edycji, lecz nie jest trwale zapisywana. Po ponownym otwarciu miejsca czat jest pusty, a formularz zawiera zapisany szkic.
 

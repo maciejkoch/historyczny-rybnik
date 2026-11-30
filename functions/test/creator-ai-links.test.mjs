@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { creatorAiLinkTool, chatSourceLinks } from '../src/creator-ai-links.mjs';
-import { sourceRequested } from '../src/creator-ai-source-evidence.mjs';
+import {
+  creatorAiLinkTool,
+  chatSourceLinks,
+  homepageDomains,
+  namedSearchSites,
+  publicSearchContext,
+  recentReadLinks,
+  SEARCH_LINKS_HEADING,
+  readResearchLinks,
+  READ_LINKS_HEADING,
+  PUBLISHER_LINKS_HEADING,
+  recentResearchLinks,
+} from '../src/creator-ai-links.mjs';
 import { aiChatEventSchema } from '../src/contracts/creator-ai.mjs';
 
 const pageUrl = 'https://example.com/';
@@ -43,14 +54,6 @@ test('extracts public HTTPS links and ignores credentials, local addresses and s
   assert.deepEqual(chatSourceLinks('[hasło](https://example.com/A_(B)).'), [
     'https://example.com/A_(B)',
   ]);
-  assert.equal(sourceRequested(`Odczytaj PDF z ${pdfUrl}`, []), false);
-  assert.equal(sourceRequested('Zatwierdzam', [{ text: `Wzmianka z PDF-u ${pdfUrl}` }]), false);
-  assert.equal(sourceRequested(`Porównaj załączony plik z ${pdfUrl}`, []), true);
-  assert.equal(
-    sourceRequested('A co było na drugiej stronie PDF-u?', [{ text: recordUrl }]),
-    false,
-  );
-  assert.equal(sourceRequested('Przeczytaj też Gazeta.pdf', [{ text: recordUrl }]), true);
 });
 
 test('URL Context reports token usage and requires a successful retrieval of the selected URL', async () => {
@@ -126,4 +129,73 @@ test('catalog records and direct PDF links are routed by type and retain their o
   assert.equal(permits(mention), true);
   assert.equal(permits({ ...mention, sourceNote: 's. 3' }), false);
   assert.equal(permits({ ...mention, sourceUrl: pageUrl }), false);
+});
+
+test('later turns can refer to the latest publisher addresses, including PDF names with parentheses', () => {
+  const pdf = 'https://archive.example.net/gazeta%20(1).pdf';
+  const publisherSection = `\n\n${PUBLISHER_LINKS_HEADING}\n\n`;
+  const history = [
+    { role: 'model', text: `Wcześniejsze wyniki${publisherSection}- <${recordUrl}>` },
+    {
+      role: 'model',
+      text: `Nowsze wyniki${publisherSection}- <${pdf}>\n- <https://local.internal/private>`,
+    },
+    { role: 'user', text: 'dodaj zmianke' },
+    { role: 'model', text: 'Podaj źródło.' },
+  ];
+  assert.deepEqual(recentResearchLinks(history), [pdf]);
+  assert.deepEqual(recentResearchLinks([{ role: 'model', text: `Zwykły link: ${pdf}` }]), []);
+  const proposal =
+    `Proponuję wzmiankę.\n\n${READ_LINKS_HEADING}\n\n- [PDF](<${pdf}>) · s. 3` +
+    `${publisherSection}- <${recordUrl}>`;
+  assert.deepEqual(readResearchLinks(proposal), [pdf]);
+});
+
+test('a catalog result remains a lead and cannot support a mention', async () => {
+  const links = reader({
+    analyzeUrl: async (url) => ({
+      text: JSON.stringify({
+        findings: [{ page: null, status: 'metadata_only', detail: 'Tytuł katalogowy.' }],
+      }),
+      raw: { steps: [{ type: 'url_context_result', result: [{ url, status: 'success' }] }] },
+    }),
+  });
+  const result = await links.tool({
+    link: 1,
+    question: 'Jaki fakt historyczny opisuje publikacja?',
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /opis.* publikacji/u);
+  assert.equal(links.found([pageUrl]), false);
+  assert.deepEqual(links.citations(), []);
+});
+
+test('continuing public research keeps the user topic and earlier verified articles', () => {
+  const history = [
+    { role: 'user', text: 'Informacja z prywatnego załącznika' },
+    { role: 'model', text: 'Odczytałem plik.' },
+    { role: 'user', text: 'ratusz' },
+    {
+      role: 'model',
+      text: `Wyniki\n\n${READ_LINKS_HEADING}\n\n- [PDF](<${pdfUrl}>) · s. 3\n\n${SEARCH_LINKS_HEADING}\n\n- Google`,
+    },
+    { role: 'user', text: 'Sprawdź blogs' },
+    { role: 'model', text: `Nowe wyniki\n\n${PUBLISHER_LINKS_HEADING}\n\n- <${recordUrl}>` },
+  ];
+  assert.deepEqual(publicSearchContext(history), ['ratusz']);
+  assert.deepEqual(recentResearchLinks(history), [recordUrl]);
+  assert.deepEqual(recentReadLinks(history), [pdfUrl]);
+  assert.deepEqual(homepageDomains(['https://www.example.com/', 'https://blog.example.org/']), [
+    'example.com',
+    'blog.example.org',
+  ]);
+  assert.deepEqual(homepageDomains([pdfUrl]), []);
+  assert.deepEqual(
+    namedSearchSites('Przeszukaj Zapomniany Rybnik i Szufladę Małgosi', [
+      'Zapomniany Rybnik',
+      'Szufladę Małgosi',
+      'Niepodany serwis',
+    ]),
+    ['Zapomniany Rybnik', 'Szufladę Małgosi'],
+  );
 });

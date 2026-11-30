@@ -1,0 +1,72 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
+import { HttpsError } from 'firebase-functions/v2/https';
+import { InMemorySessionStore } from 'genkit/beta';
+import { AI_HISTORY_LIMIT } from './contracts/creator-ai.mjs';
+
+function keepCompleteTurns(messages) {
+  const starts = messages
+    .flatMap(({ role }, index) => (role === 'user' ? [index] : []))
+    .slice(-AI_HISTORY_LIMIT);
+  for (const start of starts) {
+    const history = messages.slice(start);
+    if (Buffer.byteLength(JSON.stringify(history)) <= 160_000 || start === starts.at(-1))
+      return history;
+  }
+  return messages;
+}
+
+export function createCreatorConversations(ai) {
+  const store = new InMemorySessionStore();
+  const turns = new AsyncLocalStorage();
+  const agent = ai.defineCustomAgent(
+    { name: 'creatorConversation', store },
+    async (session, { sendChunk }) => {
+      const turn = turns.getStore();
+      await session.run(async () => {
+        try {
+          turn.result = await turn.run(session, (chunk) => sendChunk({ modelChunk: chunk }), turn);
+        } catch (error) {
+          turn.error = error;
+          throw error;
+        }
+        const history = turn.modelMessages ?? session.getMessages();
+        session.setMessages(
+          keepCompleteTurns([
+            ...history,
+            { role: 'model', content: [{ text: turn.assistantText ?? turn.result.text }] },
+          ]),
+        );
+        session.updateCustom(() => ({ ...turn.state, pendingApproval: turn.result.approval }));
+      });
+      return { message: session.getMessages().at(-1) };
+    },
+  );
+
+  return async ({ owner, id, conversationId, message, signal, send, run }) => {
+    const currentId = conversationId ?? randomUUID();
+    const chat = agent.chat({ sessionId: JSON.stringify([owner, id, currentId]) });
+    const turn = { run };
+    try {
+      await turns.run(turn, async () => {
+        const stream = chat.sendStream(message, { abortSignal: signal });
+        const [response] = await Promise.all([
+          stream.response,
+          (async () => {
+            for await (const chunk of stream.stream) {
+              if (chunk.text) await send({ type: 'text', text: chunk.text });
+            }
+          })(),
+        ]);
+        if (response.finishReason === 'aborted') {
+          signal?.throwIfAborted();
+          throw new HttpsError('unavailable', 'AI nie ukończyło odpowiedzi.');
+        }
+      });
+    } catch (error) {
+      throw turn.error ?? error;
+    }
+    if (!turn.result) throw new HttpsError('unavailable', 'AI nie ukończyło odpowiedzi.');
+    return { ...turn.result, conversationId: currentId };
+  };
+}

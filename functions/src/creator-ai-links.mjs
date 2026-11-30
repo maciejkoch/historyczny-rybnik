@@ -1,10 +1,14 @@
 import { isIP } from 'node:net';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
+import { readSourceLinkDescription } from './creator-prompts/sources.mjs';
 import { sourceAnalysisSchema } from './creator-ai-sources.mjs';
 
 const urlPattern = /https?:\/\/[^\s<>"`\[\]{}]+/giu;
-const maxLinks = 8;
+export const MAX_CHAT_LINKS = 8;
+export const SEARCH_LINKS_HEADING = '**Źródła znalezione w Google**';
+export const READ_LINKS_HEADING = '**Odczytane źródła**';
+export const PUBLISHER_LINKS_HEADING = '**Bezpośrednie adresy wydawców**';
 const maxReads = 4;
 
 export function publicSourceUrl(value) {
@@ -49,13 +53,83 @@ function pastedUrl(value) {
 export function chatSourceLinks(text) {
   return [
     ...new Set([...text.matchAll(urlPattern)].map(([value]) => pastedUrl(value)).filter(Boolean)),
-  ].slice(0, maxLinks);
+  ].slice(0, MAX_CHAT_LINKS);
 }
 
-const linkInput = z.strictObject({
-  link: z.int().min(1).max(maxLinks),
-  question: z.string().trim().min(1).max(800),
-});
+export function recentResearchLinks(history) {
+  const heading = `\n\n${PUBLISHER_LINKS_HEADING}\n\n`;
+  for (const { role, text } of history.toReversed()) {
+    if (role !== 'model') continue;
+    const start = text.lastIndexOf(heading);
+    if (start === -1) continue;
+    const urls = text
+      .slice(start + heading.length)
+      .split('\n')
+      .map((line) => /^- <([^<>]+)>$/u.exec(line)?.[1])
+      .map(publicSourceUrl)
+      .filter(Boolean);
+    if (urls.length) return [...new Set(urls)].slice(0, 3);
+  }
+  return [];
+}
+
+export function readResearchLinks(text) {
+  const heading = `\n\n${READ_LINKS_HEADING}\n\n`;
+  const start = text.lastIndexOf(heading);
+  if (start === -1) return [];
+  return chatSourceLinks(text.slice(start + heading.length).split('\n\n')[0]);
+}
+
+export function recentReadLinks(history) {
+  return [
+    ...new Set(
+      history
+        .toReversed()
+        .filter(({ role }) => role === 'model')
+        .flatMap(({ text }) => readResearchLinks(text)),
+    ),
+  ].slice(0, 3);
+}
+
+export function publicSearchContext(history) {
+  const queries = history.flatMap(({ role, text }, index) =>
+    role === 'user' &&
+    history[index + 1]?.role === 'model' &&
+    history[index + 1].text.includes(`\n\n${SEARCH_LINKS_HEADING}\n\n`)
+      ? [text.replace(urlPattern, ' ').replace(/\s+/gu, ' ').trim().slice(0, 200)]
+      : [],
+  );
+  return [...new Set(queries.filter(Boolean))].slice(-3);
+}
+
+export function homepageDomains(links) {
+  const homepages = links.map((link) => new URL(link));
+  if (!homepages.every(({ pathname, search }) => pathname === '/' && !search)) return [];
+  return [...new Set(homepages.map(({ hostname }) => hostname.replace(/^www\./u, '')))];
+}
+
+export function siteKey(value) {
+  return value
+    .normalize('NFD')
+    .toLowerCase()
+    .replace(/ł/gu, 'l')
+    .replace(/[^a-z0-9]/gu, '');
+}
+
+export function namedSearchSites(message, sites) {
+  const key = siteKey(message);
+  return [
+    ...new Set(sites.filter((site) => siteKey(site).length >= 3 && key.includes(siteKey(site)))),
+  ];
+}
+
+const linkInput = z
+  .strictObject({
+    url: z.string().min(1).max(2000).optional(),
+    link: z.int().min(1).max(MAX_CHAT_LINKS).optional(),
+    question: z.string().trim().min(1).max(800),
+  })
+  .refine(({ url, link }) => Boolean(url) !== (link !== undefined));
 
 function readUrlFindings(response, url) {
   const confirmed = response.raw?.steps?.some(
@@ -93,9 +167,11 @@ export function creatorAiLinkTool({
     return { ok: false, error: text };
   }
 
-  async function read({ link, question }) {
-    const url = links[link - 1];
-    if (!url) return failure('Wybierz link podany przez administratora w rozmowie.');
+  async function read(input) {
+    const { question } = input;
+    const url = input.url ? publicSourceUrl(input.url) : links[input.link - 1];
+    const link = links.indexOf(url) + 1;
+    if (!link) return failure('Wybierz link z listy źródeł dostępnych w rozmowie.');
     if (reads >= maxReads) return failure('Osiągnięto limit odczytów linków w tej odpowiedzi.');
     reads++;
     const { hostname, pathname } = new URL(url);
@@ -138,16 +214,17 @@ export function creatorAiLinkTool({
       ? `Nie udało się potwierdzić odczytu z ${label}.`
       : found.length
         ? `Odczytano ${label}.`
-        : `Brak potwierdzonego fragmentu w źródle z ${label}.`;
+        : findings.some(({ status }) => status === 'metadata_only')
+          ? `Link ${link} prowadzi do opisu publikacji. Brakuje tekstu potrzebnego do wzmianki.`
+          : `Brak potwierdzonego fragmentu w źródle z ${label}.`;
     await send({ type: 'source', text, usage });
-    return findings ? { ok: true, url, findings: found } : { ok: false, error: text };
+    return found.length ? { ok: true, url, findings: found } : { ok: false, error: text };
   }
 
   const tool = ai.dynamicTool(
     {
       name: 'readSourceLink',
-      description:
-        'Odczytaj publiczne źródło według numeru linku administratora. Zadaj konkretne pytanie o treść.',
+      description: readSourceLinkDescription,
       inputJsonSchema: z.toJSONSchema(linkInput, { target: 'draft-07' }),
     },
     (input) => {
@@ -164,6 +241,7 @@ export function creatorAiLinkTool({
   return {
     tool,
     found: (urls) => urls.some((url) => evidence.has(url)),
+    readUrls: () => [...evidence.keys()],
     citations() {
       return [...evidence].map(([url, pages]) => {
         const numbered = [...pages].filter((page) => page !== null).sort((a, b) => a - b);

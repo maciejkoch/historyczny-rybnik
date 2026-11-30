@@ -103,7 +103,7 @@ export const placesDevCreatorAi = onCall(
     return runCreatorAi(
       db,
       request,
-      (event) => response.sendChunk(event),
+      (event) => request.acceptsStreaming && response.sendChunk(event),
       response.signal,
       (id) => openCreatorSources(db, sourceBucket, id),
     );
