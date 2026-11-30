@@ -79,22 +79,6 @@ export function readResearchLinks(text) {
   return chatSourceLinks(text.slice(start + heading.length).split('\n\n')[0]);
 }
 
-export function draftChangeRequested(message) {
-  const plain = message.normalize('NFD').replace(/\p{M}/gu, '').replace(/ł/giu, 'l').toLowerCase();
-  return /(?:^|[.!?,]\s*|\bprosze\s+)(?:dodaj|dopisz|zapisz|wpisz|uzupelnij|zmien|popraw|ustaw|usun|zrob|przygotuj|zaproponuj|sam zaproponuj)\b/u.test(
-    plain,
-  );
-}
-
-export function researchSourcesRequested(message) {
-  const plain = message.normalize('NFD').replace(/\p{M}/gu, '').replace(/ł/giu, 'l').toLowerCase();
-  return (
-    /na podstawie|uzyj|wykorzystaj|skorzystaj|oprzyj|posluz/u.test(plain) &&
-    /adres|link|zrodl|stron|wynik/u.test(plain) &&
-    /znalez|znalaz|wyszuk|research|wynik|poprzedni|wczesniej|tych/u.test(plain)
-  );
-}
-
 const linkInput = z.strictObject({
   link: z.int().min(1).max(MAX_CHAT_LINKS),
   question: z.string().trim().min(1).max(800),

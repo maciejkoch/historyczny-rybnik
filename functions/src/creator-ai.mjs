@@ -10,23 +10,23 @@ import { creatorAiSourceTools, sourceAnalysisSchema } from './creator-ai-sources
 import {
   chatSourceLinks,
   creatorAiLinkTool,
-  draftChangeRequested,
   MAX_CHAT_LINKS,
   PUBLISHER_LINKS_HEADING,
   publicSourceUrl,
   READ_LINKS_HEADING,
   readResearchLinks,
   recentResearchLinks,
-  researchSourcesRequested,
 } from './creator-ai-links.mjs';
 import { creatorAiSearch } from './creator-ai-search.mjs';
-import { createSourceEvidence, sourceRequested } from './creator-ai-source-evidence.mjs';
+import { createSourceEvidence } from './creator-ai-source-evidence.mjs';
+import { creatorIntentSchema, creatorTurnPermissions } from './creator-ai-intent.mjs';
 import { conversationPrompt, invalidToolJsonPrompt } from './creator-prompts/conversation.mjs';
 import {
   approvalDescription,
   approvalProposalDescription,
   editDraftDescription,
 } from './creator-prompts/editing.mjs';
+import { intentSystem } from './creator-prompts/intent.mjs';
 import { searchSystem } from './creator-prompts/search.mjs';
 import { sourceSystem, sourceUrlPrompt, sourceUrlSystem } from './creator-prompts/sources.mjs';
 import {
@@ -41,6 +41,7 @@ const MAX_STEPS = 6;
 const MAX_SOURCE_STEPS = 10;
 const MAX_WRITES = 5;
 const MAX_CONTEXT_BYTES = 256_000;
+const intentOutput = { jsonSchema: z.toJSONSchema(creatorIntentSchema, { target: 'draft-07' }) };
 const sourceOutput = { jsonSchema: z.toJSONSchema(sourceAnalysisSchema, { target: 'draft-07' }) };
 const encoder = new TextEncoder();
 const approvalInput = z.strictObject({
@@ -149,43 +150,7 @@ export function createCreatorAi({
       .flatMap(({ text }) => chatSourceLinks(text));
     const researchLinks = recentResearchLinks(history);
     const previousReply = history.at(-1);
-    const acknowledgement = /^(?:ok(?:ej)?|tak|zgoda|potwierdzam)[.!\s]*$/iu.test(message);
-    const confirming =
-      previousReply?.role === 'model' &&
-      (/^(?:zatwierdzam|zgadzam si[ęe])(?:\s|[.!]|$)/iu.test(message) ||
-        (pendingApproval && acknowledgement));
-    const approvalLinks = confirming ? readResearchLinks(previousReply.text) : [];
-    const editingRequested = confirming || draftChangeRequested(message);
-    const useResearchSources =
-      researchLinks.length > 0 &&
-      !confirming &&
-      (researchSourcesRequested(message) ||
-        (editingRequested && /wzmian|proponuj|propozy|zrob|zrób/iu.test(message)));
-    const searchAllowed = Boolean(
-      webSearch &&
-      !confirming &&
-      !acknowledgement &&
-      (!useResearchSources ||
-        /(?:znajd[źz]|wyszukaj|poszukaj).*?(?:now|inn|dodatkow)/iu.test(message) ||
-        (editingRequested && /na (?:podstawie|postawie)\s+[^.!?]{8,}/iu.test(message))),
-    );
-    const links = [
-      ...new Set([...currentLinks, ...approvalLinks, ...researchLinks, ...recentUserLinks]),
-    ].slice(0, MAX_CHAT_LINKS);
-    const requiredLinks = currentLinks.length
-      ? currentLinks
-      : confirming
-        ? approvalLinks
-        : useResearchSources
-          ? researchLinks
-          : [];
-    const onlyResearch = searchAllowed && !editingRequested && !useResearchSources;
-    const proposalOnly = !confirming && /^(?:sam\s+)?zaproponuj(?:\s|[.!?]|$)/iu.test(message);
-    const requestMessage = confirming ? 'Zatwierdzam przedstawiony plan.' : message;
-    const requiredSource = Boolean(
-      sources && !requiredLinks.length && sourceRequested(requestMessage, history),
-    );
-    const maxSteps = requiredSource || links.length || searchAllowed ? MAX_SOURCE_STEPS : MAX_STEPS;
+    let maxSteps = MAX_STEPS;
     const evidence = createSourceEvidence();
     const hasContent = (value) => {
       if (typeof value === 'string') return Boolean(value.trim());
@@ -204,7 +169,7 @@ export function createCreatorAi({
     ]);
     const messages = [
       ...history.map(({ role, text }) => ({ role, content: [{ text }] })),
-      { role: 'user', content: [{ text: requestMessage }] },
+      { role: 'user', content: [{ text: message }] },
     ];
     let costUsd = 0;
     let costComplete = true;
@@ -287,6 +252,58 @@ export function createCreatorAi({
         runtime = { ai, askForApproval: ai.defineInterrupt(approvalToolConfig) };
       }
       const { ai, askForApproval } = runtime;
+      await send({ type: 'progress', text: 'Analizuję szkic i polecenie.' });
+      const hasPendingApproval = Boolean(pendingApproval && previousReply?.role === 'model');
+      let intent;
+      try {
+        const plan = await ai.generate({
+          model: vertexAI.model(MODEL),
+          system: intentSystem,
+          prompt: JSON.stringify({
+            pendingApproval: hasPendingApproval,
+            webSearch: Boolean(webSearch),
+            hasResearchLinks: researchLinks.length > 0,
+            history: history
+              .slice(-6)
+              .map(({ role, text }) => ({ role, text: text.slice(0, 1200) })),
+            message,
+          }),
+          output: intentOutput,
+          abortSignal: signal,
+          config: { maxOutputTokens: 192, store: false },
+        });
+        accountUsage(plan.usage);
+        intent = creatorIntentSchema.parse(plan.output);
+      } catch {
+        signal.throwIfAborted();
+        costComplete = false;
+        return reply('Nie udało się ustalić, co mam zrobić w tej turze. Spróbuj ponownie.');
+      }
+      if (hasPendingApproval && intent.action === 'reject') return reply('Propozycja odrzucona.');
+      const { confirming, editingRequested, canWrite, canPropose, searchAllowed } =
+        creatorTurnPermissions(intent, {
+          pendingApproval: hasPendingApproval,
+          webSearch,
+          emptyNewDraft,
+        });
+      const approvalLinks = confirming ? readResearchLinks(previousReply.text) : [];
+      const useResearchSources =
+        !['approve', 'reject'].includes(intent.action) &&
+        intent.useResearch &&
+        researchLinks.length > 0;
+      const links = [
+        ...new Set([...currentLinks, ...approvalLinks, ...researchLinks, ...recentUserLinks]),
+      ].slice(0, MAX_CHAT_LINKS);
+      const requiredLinks = currentLinks.length
+        ? currentLinks
+        : confirming
+          ? approvalLinks
+          : useResearchSources
+            ? researchLinks
+            : [];
+      const requiredSource = Boolean(sources && intent.useAttachments);
+      maxSteps = requiredSource || links.length || searchAllowed ? MAX_SOURCE_STEPS : MAX_STEPS;
+
       const reportSource = (event) => {
         if (event.type === 'source') lastSourceResult = event.text;
         return send(event);
@@ -511,7 +528,6 @@ export function createCreatorAi({
           return next(part, options);
         },
       }));
-      await send({ type: 'progress', text: 'Analizuję szkic i polecenie.' });
       const response = await ai.generate({
         model: vertexAI.model(MODEL),
         system: conversationPrompt({
@@ -521,15 +537,15 @@ export function createCreatorAi({
           useResearchSources,
           emptyNewDraft,
           searchEnabled: !!search,
-          onlyResearch,
+          onlyResearch: intent.action === 'research',
           confirming,
-          proposalOnly,
+          proposalOnly: canPropose && !canWrite,
           searchDeferred: !!webSearch && !searchAllowed,
         }),
         messages,
         tools: [
-          ...(!onlyResearch && !proposalOnly ? [editDraft] : []),
-          ...(!onlyResearch ? [askForApproval] : []),
+          ...(canWrite ? [editDraft] : []),
+          ...(canPropose ? [askForApproval] : []),
           ...readTools,
           ...(search ? [search.tool] : []),
         ],

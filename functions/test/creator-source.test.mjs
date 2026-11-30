@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { genkit } from 'genkit/beta';
 import { disableGenkitOTelInitialization } from 'genkit/tracing';
-import { createSourceEvidence, sourceRequested } from '../src/creator-ai-source-evidence.mjs';
+import { createSourceEvidence } from '../src/creator-ai-source-evidence.mjs';
 import { creatorAiSourceTools } from '../src/creator-ai-sources.mjs';
 import { inspectSourcePdf } from '../src/creator-source-pdf.mjs';
 import { aiChatEventSchema } from '../src/contracts/creator-ai.mjs';
@@ -123,14 +123,6 @@ test('source reading enforces attachment and turn budgets before downloading med
 
 test('a source-based mention needs text and a verified page, including after confirmation', async () => {
   const evidence = createSourceEvidence();
-  const request = 'Dodaj wzmiankę na podstawie załączonego źródła.';
-  const proposal = { role: 'model', text: 'Proponuję wzmiankę z Gazeta.pdf.' };
-  assert.equal(sourceRequested(request, []), true);
-  assert.equal(
-    sourceRequested('Zatwierdzam przedstawiony plan.', [{ role: 'user', text: request }, proposal]),
-    true,
-  );
-  assert.equal(sourceRequested('Zmień główny tag.', [proposal]), false);
   const source = { list: async () => [{ name: 'Gazeta.pdf' }] };
   const mention = {
     id: 'new-mention',

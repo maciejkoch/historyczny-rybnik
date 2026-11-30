@@ -3,14 +3,11 @@ import { test } from 'node:test';
 import {
   creatorAiLinkTool,
   chatSourceLinks,
-  draftChangeRequested,
   readResearchLinks,
   READ_LINKS_HEADING,
   PUBLISHER_LINKS_HEADING,
   recentResearchLinks,
-  researchSourcesRequested,
 } from '../src/creator-ai-links.mjs';
-import { sourceRequested } from '../src/creator-ai-source-evidence.mjs';
 import { aiChatEventSchema } from '../src/contracts/creator-ai.mjs';
 
 const pageUrl = 'https://example.com/';
@@ -52,14 +49,6 @@ test('extracts public HTTPS links and ignores credentials, local addresses and s
   assert.deepEqual(chatSourceLinks('[hasło](https://example.com/A_(B)).'), [
     'https://example.com/A_(B)',
   ]);
-  assert.equal(sourceRequested(`Odczytaj PDF z ${pdfUrl}`, []), false);
-  assert.equal(sourceRequested('Zatwierdzam', [{ text: `Wzmianka z PDF-u ${pdfUrl}` }]), false);
-  assert.equal(sourceRequested(`Porównaj załączony plik z ${pdfUrl}`, []), true);
-  assert.equal(
-    sourceRequested('A co było na drugiej stronie PDF-u?', [{ text: recordUrl }]),
-    false,
-  );
-  assert.equal(sourceRequested('Przeczytaj też Gazeta.pdf', [{ text: recordUrl }]), true);
 });
 
 test('URL Context reports token usage and requires a successful retrieval of the selected URL', async () => {
@@ -151,12 +140,6 @@ test('later turns can refer to the latest publisher addresses, including PDF nam
   ];
   assert.deepEqual(recentResearchLinks(history), [pdf]);
   assert.deepEqual(recentResearchLinks([{ role: 'model', text: `Zwykły link: ${pdf}` }]), []);
-  assert.equal(researchSourcesRequested('na podstawie tych adresow ktore znalazles'), true);
-  assert.equal(researchSourcesRequested('Wykorzystaj wcześniej znalezione źródła'), true);
-  assert.equal(researchSourcesRequested('Na podstawie załączonego pliku'), false);
-  assert.equal(draftChangeRequested('ok, swietne. zrob wzmianki'), true);
-  assert.equal(draftChangeRequested('sam zaproponuj!'), true);
-  assert.equal(draftChangeRequested('znajdz materialy z ktorych mozna utworzyc wzmianki'), false);
   const proposal =
     `Proponuję wzmiankę.\n\n${READ_LINKS_HEADING}\n\n- [PDF](<${pdf}>) · s. 3` +
     `${publisherSection}- <${recordUrl}>`;
