@@ -94,6 +94,14 @@ Ocena zależności przed wdrożeniem pozostaje otwarta. Audyt Genkit 1.44.0 wyka
 
 Wyłącznie lokalnie opcja `--genkit-metrics` eksportuje do Google Cloud Monitoring metryki Genkit z projektu dev. Używa tożsamości operatora z Firebase CLI lub ADC. Eksporter śladów i transport Cloud Logging są wyłączone, a bufor śladów potrzebnych do obliczania metryk jest opróżniany po każdej partii. Automatyczna instrumentacja i propagacja nagłówków są wyłączone, więc lokalny serwer nie używa propagatora Jaeger zgłoszonego przez audyt. Konto operatora wymaga dostępu do zapisu metryk.
 
+### Linki w rozmowie z agentem
+
+Agent może odczytać publiczne linki HTTPS z wiadomości administratora dostępnych w kontekście rozmowy. Backend udostępnia do ośmiu adresów, odrzuca poświadczenia, adresy lokalne i typowe parametry autoryzacyjne oraz wykonuje do czterech prób odczytu linków na turę. Adresy prowadzące do stron i plików przekazuje pojedynczo z pytaniem do Gemini URL Context przez Interactions API. Do dalszej analizy przyjmuje wyniki tylko po potwierdzeniu pobrania wskazanego adresu przez usługę.
+
+Dla rekordów ŚBC backend pobiera HTML z ustalonej domeny i odczytuje `citation_pdf_url`. Pobiera tylko PDF ze ścieżki treści na tej samej ustalonej domenie po HTTPS bez przekierowań. Oba żądania mają limit 12 sekund, HTML do 2 MiB, a PDF do 20 MiB. PDF.js sprawdza plik i liczbę stron. Limit to 30 stron na plik i 60 stron odczytanych z linków ŚBC na turę. Oryginał trafia do tego samego wywołania analizy co prywatny załącznik.
+
+Treść dokumentu dociera do pętli edycji jako ograniczone wyniki analizy. Wzmianka z podanym w czacie adresem wymaga potwierdzonego fragmentu i numeru strony, jeśli analiza dotyczyła PDF-u ŚBC. Wzmianka zachowuje adres podany przez administratora. Szacunek pokazuje koszt odczytu w szczegółach, koszcie odpowiedzi i sumie rozmowy. Tokeny treści z URL Context wchodzą do szacunku według stawki wejściowej. Linki nie tworzą plików w Storage ani wpisów w rejestrze prywatnych źródeł.
+
 ## Schemat miejsca
 
 Aktualny kontrakt katalogu, publicznej projekcji i prywatnego warsztatu oraz przykład rekordu opisuje [schemat miejsca](agent-context/reference/place-schema.md). Źródłem prawdy są schematy w kodzie.
