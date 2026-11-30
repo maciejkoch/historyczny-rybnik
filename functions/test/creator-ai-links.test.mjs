@@ -57,7 +57,7 @@ test('URL Context reports token usage and requires a successful retrieval of the
       assert.equal(url, pageUrl);
       assert.equal(question, 'Co mówi strona? [link]');
       return {
-        text: JSON.stringify({ findings }),
+        output: { findings },
         usage,
         raw: {
           steps: [{ type: 'url_context_result', result: [{ url: selected, status: 'success' }] }],
@@ -80,50 +80,40 @@ test('URL Context reports token usage and requires a successful retrieval of the
   assert.equal(links.events.at(-1).usage.costUsd, 0.001);
 });
 
-test('catalog records and direct PDF links are routed by type and retain their own citations', async () => {
+test('URL Context reads catalog records and PDFs and uses page numbers when provided', async () => {
   const requests = [];
+  const pdfFindings = [
+    ...findings,
+    { page: 42, status: 'found', detail: 'Fragment ze strony 42.' },
+  ];
   const links = reader({
     links: [recordUrl, pdfUrl],
     analyzeUrl: async (url) => {
-      requests.push(['web', url]);
+      requests.push(url);
       return {
-        text: JSON.stringify({ findings }),
+        output: { findings: url === pdfUrl ? pdfFindings : findings },
         usage: { inputTokens: 80, outputTokens: 15 },
         raw: {
           steps: [{ type: 'url_context_result', result: [{ url, status: 'success' }] }],
         },
       };
     },
-    analyzePdfUrl: async (url) => {
-      requests.push(['pdf', url]);
-      return {
-        text: JSON.stringify({ findings: [...findings, { ...findings[0], page: 2 }] }),
-        usage: { inputTokens: 80, outputTokens: 15 },
-      };
-    },
   });
   assert.deepEqual((await links.tool({ link: 1, question: 'Odczytaj rekord' })).findings, findings);
-  const result = await links.tool({ link: 2, question: 'Odczytaj PDF' });
-  assert.deepEqual(requests, [
-    ['web', recordUrl],
-    ['pdf', pdfUrl],
-  ]);
-  assert.deepEqual(
-    result.findings.map(({ page }) => page),
-    [2],
-  );
+  assert.deepEqual((await links.tool({ link: 2, question: 'Odczytaj PDF' })).findings, pdfFindings);
+  assert.deepEqual(requests, [recordUrl, pdfUrl]);
   assert.deepEqual(links.citations(), [
     `- [library.example.org](<${recordUrl}>)`,
-    `- [archive.example.net](<${pdfUrl}>) · s. 2`,
+    `- [archive.example.net](<${pdfUrl}>) · s. 42`,
   ]);
 });
 
 test('a metadata-only catalog result is reported without a read citation', async () => {
   const links = reader({
     analyzeUrl: async (url) => ({
-      text: JSON.stringify({
+      output: {
         findings: [{ page: null, status: 'metadata_only', detail: 'Tytuł katalogowy.' }],
-      }),
+      },
       raw: { steps: [{ type: 'url_context_result', result: [{ url, status: 'success' }] }] },
     }),
   });

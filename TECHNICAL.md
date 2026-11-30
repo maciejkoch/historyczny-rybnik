@@ -100,11 +100,11 @@ Wyłącznie lokalnie opcja `--genkit-metrics` eksportuje do Google Cloud Monitor
 
 ### Linki w rozmowie z agentem
 
-Agent może odczytać publiczne linki HTTPS z wiadomości administratora dostępnych w kontekście rozmowy. Backend udostępnia do ośmiu adresów, odrzuca poświadczenia, adresy lokalne i typowe parametry autoryzacyjne oraz wykonuje do czterech prób odczytu linków na turę. Adresy stron przekazuje pojedynczo z pytaniem do Gemini URL Context przez Interactions API. Do dalszej analizy przyjmuje wyniki tylko po potwierdzeniu pobrania wskazanego adresu przez usługę.
+Agent może odczytać publiczne linki HTTPS z wiadomości administratora dostępnych w kontekście rozmowy. Backend udostępnia do ośmiu adresów, odrzuca poświadczenia, adresy lokalne i typowe parametry autoryzacyjne oraz wykonuje do czterech prób odczytu linków na turę. Adresy stron i publicznych PDF-ów przekazuje pojedynczo z pytaniem do Gemini URL Context przez Interactions API. Do dalszej analizy przyjmuje wyniki tylko po potwierdzeniu pobrania wskazanego adresu przez usługę.
 
-Bezpośredni publiczny adres ze ścieżką zakończoną `.pdf` trafia do Vertex AI jako `fileData` w `generateContent`. Odczyt rekordu katalogowego obejmuje zawartość zwróconą dla tego adresu. Obie operacje wykorzystują tożsamość wdrożonej funkcji lub lokalnego operatora.
+Odczyt rekordu katalogowego obejmuje zawartość zwróconą dla tego adresu. Wywołanie wykorzystuje tożsamość wdrożonej funkcji lub lokalnego operatora.
 
-Treść dokumentu dociera do pętli edycji jako ograniczone wyniki analizy. Instrukcja modelu wskazuje, aby oprzeć wzmiankę na odczytanym fragmencie, użyć adresu zwróconego przez narzędzie i podać numer strony PDF-u. Szacunek pokazuje koszt odczytu w szczegółach, koszcie odpowiedzi i sumie rozmowy. Tokeny treści z URL Context wchodzą do szacunku według stawki wejściowej. Linki nie tworzą plików w Storage ani wpisów w rejestrze prywatnych źródeł.
+Treść dokumentu dociera do pętli edycji jako ograniczone wyniki analizy. Gemini zwraca je według wspólnego schematu wyników źródłowych. Instrukcja modelu wskazuje, aby oprzeć wzmiankę na odczytanym fragmencie i użyć adresu zwróconego przez narzędzie. Numer strony PDF-u jest opcjonalny i pochodzi z odpowiedzi modelu. Szacunek pokazuje koszt odczytu w szczegółach, koszcie odpowiedzi i sumie rozmowy. Tokeny treści z URL Context wchodzą do szacunku według stawki wejściowej. Linki nie tworzą plików w Storage ani wpisów w rejestrze prywatnych źródeł.
 
 ### Wyszukiwanie w internecie
 

@@ -16,7 +16,7 @@ export const sourceAnalysisSchema = z.strictObject({
   findings: z
     .array(
       z.strictObject({
-        page: z.int().min(1).max(MAX_FILE_PAGES).nullable(),
+        page: z.int().min(1).nullable(),
         status: z.enum(['found', 'no_match', 'unreadable', 'metadata_only']),
         detail: z.string().trim().max(1000),
       }),

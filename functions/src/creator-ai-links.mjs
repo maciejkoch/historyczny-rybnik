@@ -94,23 +94,10 @@ function readUrlFindings(response, url) {
           status === 'success' && publicSourceUrl(retrievedUrl) === url,
       ),
   );
-  return confirmed ? parseFindings(response.text) : null;
+  return confirmed ? sourceAnalysisSchema.parse(response.output).findings : null;
 }
 
-function parseFindings(text) {
-  const json = text.trim().replace(/^```(?:json)?\s*|\s*```$/giu, '');
-  return sourceAnalysisSchema.parse(JSON.parse(json)).findings;
-}
-
-export function creatorAiLinkTool({
-  ai,
-  links,
-  signal,
-  send,
-  analyzeUrl,
-  analyzePdfUrl,
-  accountUsage,
-}) {
+export function creatorAiLinkTool({ ai, links, signal, send, analyzeUrl, accountUsage }) {
   let queue = Promise.resolve();
   let reads = 0;
   const citationPages = new Map();
@@ -127,8 +114,7 @@ export function creatorAiLinkTool({
     if (!link) return failure('Wybierz link z listy źródeł dostępnych w rozmowie.');
     if (reads >= maxReads) return failure('Osiągnięto limit odczytów linków w tej odpowiedzi.');
     reads++;
-    const { hostname, pathname } = new URL(url);
-    const isPdf = /\.pdf$/iu.test(pathname);
+    const { hostname } = new URL(url);
     const label = `link ${link} (${hostname})`;
     await send({ type: 'progress', text: `Odczytuję ${label}.` });
     const cleanQuestion = question.replace(urlPattern, '[link]');
@@ -136,8 +122,8 @@ export function creatorAiLinkTool({
     let response;
     let findings;
     try {
-      response = await (isPdf ? analyzePdfUrl : analyzeUrl)(url, cleanQuestion);
-      findings = isPdf ? parseFindings(response.text) : readUrlFindings(response, url);
+      response = await analyzeUrl(url, cleanQuestion);
+      findings = readUrlFindings(response, url);
     } catch {
       // A failed analysis can still have consumed tokens.
     }
@@ -155,10 +141,7 @@ export function creatorAiLinkTool({
       costUsd: accountUsage(modelUsage),
     };
     signal.throwIfAborted();
-    const found =
-      findings?.filter(
-        ({ page, status, detail }) => status === 'found' && detail && (!isPdf || page !== null),
-      ) ?? [];
+    const found = findings?.filter(({ status, detail }) => status === 'found' && detail) ?? [];
     for (const { page } of found) {
       if (!citationPages.has(url)) citationPages.set(url, new Set());
       citationPages.get(url).add(page);
