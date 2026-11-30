@@ -20,7 +20,7 @@ test('search is an explicit boolean opt-in and adds no tool by default', () => {
   }
 });
 
-test('search only accepts text from the current message and makes one provider call', async () => {
+test('search can focus on public user text and accumulates usage within the per-turn limit', async () => {
   const events = [];
   const accounted = [];
   let calls = 0;
@@ -36,7 +36,16 @@ test('search only accepts text from the current message and makes one provider c
     },
     generate: async (actual) => {
       calls++;
-      assert.equal(actual, message);
+      if (calls === 2) {
+        assert.deepEqual(JSON.parse(actual), {
+          currentQuery: message,
+          previousPublicQueries: [],
+          domains: [],
+          focus: 'muzeum w Rybniku',
+        });
+      } else {
+        assert.equal(actual, message);
+      }
       return {
         usage: { inputTokens: 80, outputTokens: 10, custom: { toolUseTokens: 100 } },
         text: 'Ustalenie.',
@@ -60,25 +69,33 @@ test('search only accepts text from the current message and makes one provider c
       };
     },
   });
-  assert.equal((await search.tool({ query: 'Prywatne dane ze szkicu' })).ok, false);
+  assert.equal((await search.tool({ focus: 'Prywatne dane ze szkicu' })).ok, false);
   assert.equal(calls, 0);
   assert.equal(search.queries, undefined);
-  const [first, second] = await Promise.all([search.tool({}), search.tool({})]);
+  const first = await search.tool({});
   assert.deepEqual(first.sources, [{ title: 'rybnik.eu', url }]);
-  assert.equal(second.ok, false);
-  assert.equal(calls, 1);
-  assert.equal(search.queries, 2);
-  assert.deepEqual(search.citations(), [`- [rybnik.eu](<${url}>)`]);
-  assert.equal(accounted[0].custom, undefined);
+  const [second, third, fourth] = await Promise.all([
+    search.tool({ focus: 'muzeum w Rybniku' }),
+    search.tool({}),
+    search.tool({}),
+  ]);
+  assert.equal(second.ok, true);
+  assert.equal(third.ok, true);
+  assert.equal(fourth.ok, false);
+  assert.equal(calls, 3);
+  assert.equal(search.queries, 6);
+  assert.equal(accounted.length, 3);
+  assert.ok(accounted.every(({ custom }) => custom === undefined));
   assert.equal(aiSourceEventSchema.parse(events.at(-1)).usage.costUsd, 0.01);
 });
 
-test('shows the publisher address separately after reading only the Google redirect response', async () => {
+test('returns publisher addresses to the agent after reading only the Google redirect response', async () => {
   const origin = 'https://vertexaisearch.cloud.google.com';
   const googleLink = `${origin}/grounding-api-redirect/example_a==`;
   const rejectedLink = `${origin}/grounding-api-redirect/example_b`;
   const publisher = 'https://wydawca.example.org/archiwum/artykul';
   const requests = [];
+  const registered = [];
   const search = creatorAiSearch({
     enabled: true,
     ai: { dynamicTool: (_config, handler) => handler },
@@ -106,7 +123,7 @@ test('shows the publisher address separately after reading only the Google redir
         ],
       },
     }),
-    registerLinks: (links) => links.map((url) => ({ link: 2, url })),
+    registerLinks: (links) => registered.push(...links),
     fetchRedirect: async (target, options) => {
       assert.equal(options.redirect, 'manual');
       requests.push(target.href);
@@ -120,15 +137,15 @@ test('shows the publisher address separately after reading only the Google redir
   const result = await search.tool({});
   assert.equal(result.ok, true);
   assert.deepEqual(result.readableLinks, [
-    { link: 2, url: publisher, title: 'wydawca.example.org' },
-    { link: 2, url, title: 'rybnik.eu' },
+    { url: publisher, title: 'wydawca.example.org' },
+    { url, title: 'rybnik.eu' },
   ]);
+  assert.deepEqual(registered, result.readableLinks);
   assert.deepEqual(requests, [googleLink, rejectedLink]);
-  assert.deepEqual(search.publisherCitations(), [`- <${publisher}>`]);
-  assert.equal(search.citations()[0], `- [wydawca.example.org](<${googleLink}>)`);
+  assert.deepEqual(result.sources[0], { url: googleLink, title: 'wydawca.example.org' });
 });
 
-test('a domain-scoped search reuses the topic and reports missing sites without unrelated results', async () => {
+test('a domain-scoped search reuses the topic and returns four candidates for the model to assess', async () => {
   const localArticle = 'https://www.blog.example.org/ratusz';
   const annotations = [
     localArticle,
@@ -167,10 +184,9 @@ test('a domain-scoped search reuses the topic and reports missing sites without 
   });
   const result = await search.tool({});
   assert.equal(result.ok, true);
-  assert.deepEqual(result.missingSites, ['no-results.example.net']);
   assert.deepEqual(
     result.sources.map(({ url }) => url),
-    [localArticle],
+    annotations.map(({ url }) => url),
   );
-  assert.deepEqual(search.publisherCitations(), [`- <${localArticle}>`]);
+  assert.deepEqual(result.readableLinks, result.sources);
 });

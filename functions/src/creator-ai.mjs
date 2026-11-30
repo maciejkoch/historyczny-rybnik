@@ -11,9 +11,6 @@ import {
   creatorAiLinkTool,
   homepageDomains,
   MAX_CHAT_LINKS,
-  PUBLISHER_LINKS_HEADING,
-  READ_LINKS_HEADING,
-  SEARCH_LINKS_HEADING,
 } from './creator-ai-links.mjs';
 import {
   createCreatorConversations,
@@ -126,50 +123,17 @@ export function createCreatorAi({
     let modelStep = 0;
     let approval;
     let approvedPatch;
-    let linkReader;
     let search;
-    const reply = (text, proposal = false) => {
-      const citations = linkReader?.citations() ?? [];
-      if (!proposal) {
-        text = text.split(
-          /\n(?:\*\*)?(?:Odczytane źródła|Źródła znalezione w Google|Bezpośrednie adresy wydawców)(?:\*\*)?\s*(?=\n|$)/u,
-        )[0];
-      }
-      text = text.trim();
-      turn.assistantText = text;
-      const foundOnWeb = search?.citations() ?? [];
-      const publisherLinks = search?.publisherCitations() ?? [];
-      const sourceSuffix = [
-        ...(citations.length ? [`${READ_LINKS_HEADING}\n\n${citations.join('\n')}`] : []),
-        ...(foundOnWeb.length ? [`${SEARCH_LINKS_HEADING}\n\n${foundOnWeb.join('\n')}`] : []),
-      ]
-        .map((section) => `\n\n${section}`)
-        .join('');
-      const publisherSuffix = `\n\n${PUBLISHER_LINKS_HEADING}\n\n${publisherLinks.join('\n')}`;
-      const suffix =
-        publisherLinks.length &&
-        text.length + sourceSuffix.length + publisherSuffix.length <= AI_MESSAGE_LIMIT
-          ? sourceSuffix + publisherSuffix
-          : sourceSuffix;
-      const withinLimit = text.length + suffix.length <= AI_MESSAGE_LIMIT;
-      if (!proposal && !withinLimit && suffix.length <= AI_MESSAGE_LIMIT - 100) {
-        text = 'Odpowiedź AI jest za długa. Poproś o krótszą odpowiedź.';
-      }
-      if (text.trim() && text.length + suffix.length <= AI_MESSAGE_LIMIT) text += suffix;
-      return {
-        text:
-          text.length <= AI_MESSAGE_LIMIT
-            ? text.trim() || 'AI nie przygotowało odpowiedzi.'
-            : 'Odpowiedź AI jest za długa. Poproś o krótszą odpowiedź.',
-        approval: Boolean(turn.pendingApproval),
-        costUsd,
-        costComplete,
-        ...(search?.queries !== undefined ? { searchQueries: search.queries } : {}),
-      };
-    };
+    const reply = (text) => ({
+      text: text.trim() ? text : 'AI nie przygotowało odpowiedzi.',
+      approval: Boolean(turn.pendingApproval),
+      costUsd,
+      costComplete,
+      ...(search?.queries !== undefined ? { searchQueries: search.queries } : {}),
+    });
     const approvalReply = () => {
       turn.pendingApproval = approval;
-      return reply(approval.proposal, true);
+      return reply(approval.proposal);
     };
 
     try {
@@ -197,7 +161,7 @@ export function createCreatorAi({
             analyze: analyzePdf,
           })
         : [];
-      linkReader =
+      const linkReader =
         links.length || webSearch
           ? creatorAiLinkTool({
               ai,
@@ -219,11 +183,11 @@ export function createCreatorAi({
       search = creatorAiSearch({
         enabled: webSearch && !explicitlyApproved,
         canSearch: () => !approvedPatch,
-        registerLinks: (urls) =>
-          urls.flatMap((url) => {
-            if (!links.includes(url) && links.length < MAX_CHAT_LINKS) links.push(url);
-            return links.includes(url) ? [{ url }] : [];
-          }),
+        registerLinks: (results) => {
+          for (const { url } of results) {
+            if (!links.includes(url)) links.push(url);
+          }
+        },
         ai,
         message,
         previousQueries,
@@ -262,12 +226,7 @@ export function createCreatorAi({
         });
         return pendingWrites;
       };
-      const editDraft = ai.dynamicTool(editToolConfig, (input) => {
-        const parsed = draftDataSchema.safeParse(input);
-        if (!parsed.success || !Object.keys(parsed.data).length)
-          return { ok: false, error: 'Nieprawidłowe pola szkicu.' };
-        return write(parsed.data);
-      });
+      const editDraft = ai.dynamicTool(editToolConfig, write);
       const applyApprovedDraftEdit = ai.dynamicTool(
         {
           name: 'applyApprovedDraftEdit',
@@ -392,7 +351,9 @@ export function createCreatorAi({
         model: trackModelStep,
         tool: (part, options, next) => {
           const { name, ref, input } = part.toolRequest;
-          if (name === editToolConfig.name && !draftDataSchema.safeParse(input).success) {
+          if (name !== editToolConfig.name) return next(part, options);
+          const parsed = draftDataSchema.safeParse(input);
+          if (!parsed.success || !Object.keys(parsed.data).length) {
             return {
               toolResponse: {
                 name,
@@ -401,7 +362,10 @@ export function createCreatorAi({
               },
             };
           }
-          return next(part, options);
+          return next(
+            { ...part, toolRequest: { ...part.toolRequest, input: parsed.data } },
+            options,
+          );
         },
       }));
       const generated = ai.generateStream({

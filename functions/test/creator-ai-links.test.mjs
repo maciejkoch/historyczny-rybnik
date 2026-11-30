@@ -1,11 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  creatorAiLinkTool,
-  chatSourceLinks,
-  homepageDomains,
-  namedSearchSites,
-} from '../src/creator-ai-links.mjs';
+import { creatorAiLinkTool, chatSourceLinks, homepageDomains } from '../src/creator-ai-links.mjs';
 import { aiChatEventSchema } from '../src/contracts/creator-ai.mjs';
 
 const pageUrl = 'https://example.com/';
@@ -72,10 +67,8 @@ test('URL Context reports token usage and requires a successful retrieval of the
   const input = { link: 1, question: 'Co mówi strona? https://library.example.org/' };
   selected = recordUrl;
   assert.equal((await links.tool(input)).ok, false);
-  assert.deepEqual(links.citations(), []);
   selected = pageUrl;
   assert.deepEqual(await links.tool(input), { ok: true, url: pageUrl, findings });
-  assert.deepEqual(links.citations(), [`- [example.com](<${pageUrl}>)`]);
   assert.equal(links.events.at(-1).usage.inputTokens, 100);
   assert.equal(links.events.at(-1).usage.costUsd, 0.001);
 });
@@ -102,10 +95,6 @@ test('URL Context reads catalog records and PDFs and uses page numbers when prov
   assert.deepEqual((await links.tool({ link: 1, question: 'Odczytaj rekord' })).findings, findings);
   assert.deepEqual((await links.tool({ link: 2, question: 'Odczytaj PDF' })).findings, pdfFindings);
   assert.deepEqual(requests, [recordUrl, pdfUrl]);
-  assert.deepEqual(links.citations(), [
-    `- [library.example.org](<${recordUrl}>)`,
-    `- [archive.example.net](<${pdfUrl}>) · s. 42`,
-  ]);
 });
 
 test('a metadata-only catalog result is reported without a read citation', async () => {
@@ -123,21 +112,12 @@ test('a metadata-only catalog result is reported without a read citation', async
   });
   assert.equal(result.ok, false);
   assert.match(result.error, /opis.* publikacji/u);
-  assert.deepEqual(links.citations(), []);
 });
 
-test('extracts domain and named site scopes only from user input', () => {
+test('extracts domain scopes from homepage addresses', () => {
   assert.deepEqual(homepageDomains(['https://www.example.com/', 'https://blog.example.org/']), [
     'example.com',
     'blog.example.org',
   ]);
   assert.deepEqual(homepageDomains([pdfUrl]), []);
-  assert.deepEqual(
-    namedSearchSites('Przeszukaj Zapomniany Rybnik i Szufladę Małgosi', [
-      'Zapomniany Rybnik',
-      'Szufladę Małgosi',
-      'Niepodany serwis',
-    ]),
-    ['Zapomniany Rybnik', 'Szufladę Małgosi'],
-  );
 });

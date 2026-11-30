@@ -27,7 +27,10 @@ export const aiChatEventSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('saved'), data: draftDataSchema }),
 ]);
 export const aiChatReplySchema = z.strictObject({
-  text: z.string().min(1).max(AI_MESSAGE_LIMIT),
+  text: z
+    .string()
+    .min(1)
+    .max(64 * 1024),
   approval: z.boolean(),
   conversationId: z.uuid(),
   costUsd: z.number().nonnegative(),

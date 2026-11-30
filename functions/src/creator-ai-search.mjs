@@ -1,11 +1,13 @@
 import { performance } from 'node:perf_hooks';
 import { z } from 'zod';
 import { searchWebDescription } from './creator-prompts/search.mjs';
-import { namedSearchSites, publicSourceUrl, siteKey } from './creator-ai-links.mjs';
+import { publicSourceUrl } from './creator-ai-links.mjs';
 
 const searchInput = z.strictObject({
-  sites: z.array(z.string().trim().min(3).max(80)).max(5).optional(),
+  focus: z.string().trim().min(3).max(200).optional(),
 });
+const MAX_SEARCH_CALLS = 3;
+const MAX_SEARCH_RESULTS = 8;
 const groundingOrigin = 'https://vertexaisearch.cloud.google.com';
 const groundingPath = /^\/grounding-api-redirect\/[A-Za-z0-9_-]+={0,2}$/u;
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
@@ -30,7 +32,7 @@ async function publisherAddress(url, signal, fetchRedirect) {
   }
 }
 
-function searchResults(response, maxCandidates) {
+function searchResults(response) {
   const steps = response.raw?.steps;
   if (!Array.isArray(steps)) return { queries: null, sources: [] };
   let queries = 0;
@@ -54,7 +56,7 @@ function searchResults(response, maxCandidates) {
   return {
     queries,
     sources: retrieved
-      ? [...sources].slice(0, maxCandidates).map(([url, title]) => ({ url, title }))
+      ? [...sources].slice(0, MAX_SEARCH_RESULTS).map(([url, title]) => ({ url, title }))
       : [],
   };
 }
@@ -74,10 +76,9 @@ export function creatorAiSearch({
   registerLinks,
 }) {
   if (!enabled) return null;
-  let started = false;
-  let queries = null;
-  let sources = [];
-  let publisherCitations = [];
+  let calls = 0;
+  let queries = 0;
+  let queriesKnown = true;
   // Search uses user-authored public queries. Neither the draft nor attachment contents are passed.
   const currentQuery = message
     .replace(/https?:\/\/\S+/giu, ' ')
@@ -102,104 +103,60 @@ export function creatorAiSearch({
       ) {
         return { ok: false, error: 'Wpisz w wiadomości publiczny temat, którego mam szukać.' };
       }
-      if (started)
-        return { ok: false, error: 'Wyszukiwanie było już uruchomione w tej odpowiedzi.' };
-      const siteNames = domains.length ? [] : namedSearchSites(message, parsed.data.sites ?? []);
-      const scope = domains.length ? domains : siteNames;
+      const { focus } = parsed.data;
+      if (focus && ![currentQuery, ...previousQueries].some((topic) => topic.includes(focus))) {
+        return { ok: false, error: 'Zawężenie musi być dosłownym fragmentem publicznego tematu.' };
+      }
+      if (calls >= MAX_SEARCH_CALLS)
+        return { ok: false, error: 'Osiągnięto limit wyszukiwań w tej odpowiedzi.' };
       const query =
-        previousQueries.length || scope.length
+        previousQueries.length || domains.length || focus
           ? JSON.stringify({
               currentQuery,
               previousPublicQueries: previousQueries,
               domains,
-              ...(siteNames.length ? { siteNames } : {}),
+              ...(focus ? { focus } : {}),
             })
           : currentQuery;
-      started = true;
+      calls++;
       await send({ type: 'progress', text: 'Szukam publicznych źródeł w Google.' });
       signal.throwIfAborted();
       const start = performance.now();
       let response;
+      let result;
       try {
         response = await generate(query);
-        ({ queries, sources } = searchResults(response, scope.length ? 6 : 3));
+        result = searchResults(response);
       } catch {
         // The provider may have executed queries even when it did not return a response.
       }
+      if (result?.queries == null) queriesKnown = false;
+      else queries += result.queries;
+      const sources = result?.sources ?? [];
       const usage = response?.usage;
       const costUsd = accountUsage(usage && { ...usage, custom: undefined });
       signal.throwIfAborted();
       const text = response?.text?.trim().slice(0, 2400);
-      let readableLinks;
-      let missingSites = scope;
-      if (sources.length && text) {
-        const resolved = await Promise.all(
-          sources.map(async (source) => {
-            const publisher = await publisherAddress(source.url, signal, fetchRedirect);
-            return { source, publisher };
-          }),
-        );
-        signal.throwIfAborted();
-        const scoped = resolved.flatMap((entry) => {
-          if (!scope.length) return [entry];
-          const target = new URL(entry.publisher ?? entry.source.url);
-          if (
-            target.origin === groundingOrigin ||
-            /(?:^|\/)(?:tag|category|kategoria|search|szukaj)(?:\/|$)/iu.test(target.pathname)
-          )
-            return [];
-          const host = target.hostname.replace(/^www\./u, '');
-          const site = domains.length
-            ? domains.find((domain) => host === domain || host.endsWith(`.${domain}`))
-            : siteNames.find(
-                (name) =>
-                  siteKey(host).includes(siteKey(name)) ||
-                  siteKey(entry.source.title).includes(siteKey(name)),
-              );
-          return site && (target.pathname !== '/' || target.search) ? [{ ...entry, site }] : [];
-        });
-        const firstPerSite = scope
-          .map((site) => scoped.find((entry) => entry.site === site))
-          .filter(Boolean);
-        const candidates = [...new Set([...firstPerSite, ...scoped])].slice(0, 3);
-        missingSites = scope.filter((site) => !candidates.some((entry) => entry.site === site));
-        sources = candidates.map(({ source }) => source);
-        const publishers = [
-          ...new Set(
-            candidates
-              .map(({ source, publisher }) => publisher ?? (scope.length ? source.url : null))
-              .filter(Boolean),
-          ),
-        ];
-        publisherCitations = publishers.map((url) => `- <${url}>`);
-        const titles = new Map(
-          candidates.flatMap(({ source, publisher }) => {
-            const direct = new URL(publisher ?? source.url);
-            if (
-              direct.origin === groundingOrigin ||
-              (direct.pathname === '/search' && /(^|\.)google\.[a-z.]+$/iu.test(direct.hostname))
-            )
-              return [];
-            return [[direct.href, source.title]];
-          }),
-        );
-        readableLinks = registerLinks?.([...titles.keys()]);
-        if (readableLinks) {
-          readableLinks = readableLinks.map((entry) => ({
-            ...entry,
-            title: titles.get(entry.url),
-          }));
-        }
-      }
+      const resolved = await Promise.all(
+        sources.map(async ({ url, title }) => ({
+          url: (await publisherAddress(url, signal, fetchRedirect)) ?? url,
+          title,
+        })),
+      );
+      signal.throwIfAborted();
+      const readableLinks = [
+        ...new Map(
+          resolved
+            .filter(({ url }) => new URL(url).origin !== groundingOrigin)
+            .map((source) => [source.url, source]),
+        ).values(),
+      ];
+      registerLinks?.(readableLinks);
       const status = !response
         ? 'Nie udało się wykonać wyszukiwania w Google.'
-        : queries === 0
-          ? 'Google nie wykonał zapytania w tej odpowiedzi.'
-          : missingSites.length
-            ? `Brak trafnego artykułu z: ${missingSites.join(', ')}.`
-            : sources.length && text
-              ? 'Google znalazł źródła do odpowiedzi.'
-              : 'Google nie zwrócił źródeł, które można wskazać w odpowiedzi.';
+        : sources.length
+          ? 'Google zwrócił źródła.'
+          : 'Google nie zwrócił źródeł.';
       await send({
         type: 'source',
         text: status,
@@ -213,13 +170,12 @@ export function creatorAiSearch({
           costUsd,
         },
       });
-      return sources.length && text
+      return sources.length
         ? {
             ok: true,
-            text,
+            ...(text ? { text } : {}),
             sources,
             ...(readableLinks?.length ? { readableLinks } : {}),
-            ...(missingSites.length ? { missingSites } : {}),
           }
         : { ok: false, error: status };
     },
@@ -227,9 +183,7 @@ export function creatorAiSearch({
   return {
     tool,
     get queries() {
-      return started ? queries : undefined;
+      if (calls) return queriesKnown ? queries : null;
     },
-    citations: () => sources.map(({ url, title }) => `- [${title}](<${url}>)`),
-    publisherCitations: () => publisherCitations,
   };
 }

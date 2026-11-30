@@ -65,10 +65,7 @@ export function createCreatorConversations(ai) {
           throw error;
         }
         const history = turn.modelMessages ?? session.getMessages();
-        session.setMessages([
-          ...history,
-          { role: 'model', content: [{ text: turn.assistantText ?? turn.result.text }] },
-        ]);
+        session.setMessages([...history, { role: 'model', content: [{ text: turn.result.text }] }]);
         session.updateCustom(() => ({ pendingApproval: turn.pendingApproval }));
       });
       return { message: session.getMessages().at(-1) };

@@ -5,9 +5,6 @@ import { sourceAnalysisSchema } from './creator-ai-sources.mjs';
 
 const urlPattern = /https?:\/\/[^\s<>"`\[\]{}]+/giu;
 export const MAX_CHAT_LINKS = 8;
-export const SEARCH_LINKS_HEADING = '**Źródła znalezione w Google**';
-export const READ_LINKS_HEADING = '**Odczytane źródła**';
-export const PUBLISHER_LINKS_HEADING = '**Bezpośrednie adresy wydawców**';
 const maxReads = 4;
 
 export function publicSourceUrl(value) {
@@ -61,21 +58,6 @@ export function homepageDomains(links) {
   return [...new Set(homepages.map(({ hostname }) => hostname.replace(/^www\./u, '')))];
 }
 
-export function siteKey(value) {
-  return value
-    .normalize('NFD')
-    .toLowerCase()
-    .replace(/ł/gu, 'l')
-    .replace(/[^a-z0-9]/gu, '');
-}
-
-export function namedSearchSites(message, sites) {
-  const key = siteKey(message);
-  return [
-    ...new Set(sites.filter((site) => siteKey(site).length >= 3 && key.includes(siteKey(site)))),
-  ];
-}
-
 const linkInput = z
   .strictObject({
     url: z.string().min(1).max(2000).optional(),
@@ -100,7 +82,6 @@ function readUrlFindings(response, url) {
 export function creatorAiLinkTool({ ai, links, signal, send, analyzeUrl, accountUsage }) {
   let queue = Promise.resolve();
   let reads = 0;
-  const citationPages = new Map();
 
   async function failure(text) {
     await send({ type: 'source', text });
@@ -142,10 +123,6 @@ export function creatorAiLinkTool({ ai, links, signal, send, analyzeUrl, account
     };
     signal.throwIfAborted();
     const found = findings?.filter(({ status, detail }) => status === 'found' && detail) ?? [];
-    for (const { page } of found) {
-      if (!citationPages.has(url)) citationPages.set(url, new Set());
-      citationPages.get(url).add(page);
-    }
     const text = !findings
       ? `Nie udało się potwierdzić odczytu z ${label}.`
       : found.length
@@ -174,14 +151,5 @@ export function creatorAiLinkTool({ ai, links, signal, send, analyzeUrl, account
     },
   );
 
-  return {
-    tool,
-    citations() {
-      return [...citationPages].map(([url, pages]) => {
-        const numbered = [...pages].filter((page) => page !== null).sort((a, b) => a - b);
-        const label = new URL(url).hostname;
-        return `- [${label}](<${url}>)${numbered.length ? ` · s. ${numbered.join(', ')}` : ''}`;
-      });
-    },
-  };
+  return { tool };
 }

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { AI_MESSAGE_LIMIT, aiChatReplySchema } from '../src/contracts/creator-ai.mjs';
 import {
   placeSchema,
   publicPlaceSchema,
@@ -118,5 +119,20 @@ test('malformed persisted location returns a sanitized server error', async () =
       assert.equal(error.details, undefined);
       return true;
     },
+  );
+});
+
+test('the reply contract keeps the full model text, including content below source headings', () => {
+  const text = `Wyniki\n**Odczytane źródła**\n${'Zastrzeżenie. '.repeat(500)}`;
+  assert.ok(text.length > AI_MESSAGE_LIMIT);
+  assert.equal(
+    aiChatReplySchema.parse({
+      text,
+      approval: false,
+      conversationId: 'aa28c1d3-cca8-4ed1-84bd-b69ae78ac22e',
+      costUsd: 0,
+      costComplete: true,
+    }).text,
+    text,
   );
 });
