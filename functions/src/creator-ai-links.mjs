@@ -6,6 +6,7 @@ import { sourceAnalysisSchema } from './creator-ai-sources.mjs';
 
 const urlPattern = /https?:\/\/[^\s<>"`\[\]{}]+/giu;
 export const MAX_CHAT_LINKS = 8;
+export const READ_LINKS_HEADING = '**Odczytane źródła**';
 export const PUBLISHER_LINKS_HEADING = '**Bezpośrednie adresy wydawców**';
 const maxReads = 4;
 
@@ -69,6 +70,20 @@ export function recentResearchLinks(history) {
     if (urls.length) return [...new Set(urls)].slice(0, 3);
   }
   return [];
+}
+
+export function readResearchLinks(text) {
+  const heading = `\n\n${READ_LINKS_HEADING}\n\n`;
+  const start = text.lastIndexOf(heading);
+  if (start === -1) return [];
+  return chatSourceLinks(text.slice(start + heading.length).split('\n\n')[0]);
+}
+
+export function draftChangeRequested(message) {
+  const plain = message.normalize('NFD').replace(/\p{M}/gu, '').replace(/ł/giu, 'l').toLowerCase();
+  return /(?:^|[.!?,]\s*|\bprosze\s+)(?:dodaj|dopisz|zapisz|wpisz|uzupelnij|zmien|popraw|ustaw|usun|zrob|przygotuj|zaproponuj|sam zaproponuj)\b/u.test(
+    plain,
+  );
 }
 
 export function researchSourcesRequested(message) {
@@ -166,9 +181,11 @@ export function creatorAiLinkTool({
       ? `Nie udało się potwierdzić odczytu z ${label}.`
       : found.length
         ? `Odczytano ${label}.`
-        : `Brak potwierdzonego fragmentu w źródle z ${label}.`;
+        : findings.some(({ status }) => status === 'metadata_only')
+          ? `Link ${link} prowadzi do opisu publikacji. Brakuje tekstu potrzebnego do wzmianki.`
+          : `Brak potwierdzonego fragmentu w źródle z ${label}.`;
     await send({ type: 'source', text, usage });
-    return findings ? { ok: true, url, findings: found } : { ok: false, error: text };
+    return found.length ? { ok: true, url, findings: found } : { ok: false, error: text };
   }
 
   const tool = ai.dynamicTool(

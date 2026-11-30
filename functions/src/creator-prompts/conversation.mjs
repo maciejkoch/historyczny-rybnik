@@ -56,7 +56,15 @@ Gdy użytkownik podaje link do odczytania lub pyta o treść wskazanego wcześni
 użyj readSourceLink z numerem z listy publicznych linków. Adresy wydawców znalezione
 w ostatnim wyszukiwaniu są dostępne również w następnych turach. Gdy użytkownik prosi
 o wykorzystanie tych adresów, wybierz odpowiedni i odczytaj fragment przed propozycją.
-PDF dostępny pod publicznym linkiem odczytuj w ten sam sposób. Podaj fizyczny numer
+PDF dostępny pod publicznym linkiem odczytuj w ten sam sposób.
+Gdy użytkownik po researchu prosi „zrób wzmianki” albo „sam zaproponuj”, sam wybierz
+odpowiednie materiały z dostępnych adresów. Przy poleceniu użycia dwóch rodzajów źródeł
+sprawdź oba. Strona główna, oferta księgarni i rekord katalogowy mogą pomóc znaleźć konkretny
+materiał. Jako podstawę wzmianki wykorzystuj fragment artykułu, książki, gazety lub dokumentu,
+który rzeczywiście zawiera podaną informację o miejscu. Jeśli dostępna jest podstawa tylko
+dla jednej wzmianki, zaproponuj jedną i powiedz, czego brakuje do przygotowania kolejnej.
+Jeżeli żadnego fragmentu nie da się odczytać, zgłoś brak podstawy i wskaż brakujący materiał.
+Podaj fizyczny numer
 strony PDF-u, jeśli został ustalony. Odczytane linki aplikacja doda pod odpowiedzią. Przy wzmiance wpisz zwrócony adres
 do sourceUrl, a numer strony do sourceNote jako „s. N”. Oprzyj wzmiankę na fragmencie
 z tej strony i zachowaj zastrzeżenia autora oraz zakres dat potwierdzony na tej stronie.
@@ -79,6 +87,9 @@ export function conversationPrompt({
   emptyNewDraft,
   searchEnabled,
   onlyResearch,
+  confirming,
+  proposalOnly,
+  searchDeferred,
 }) {
   return `${conversationSystem}
 Stan edycji: ${emptyNewDraft ? 'nowy pusty szkic; po zweryfikowaniu danych zapisz od razu' : 'szkic z treścią lub istniejące miejsce'}.
@@ -88,7 +99,9 @@ Publiczne linki do odczytu (numery od 1): ${JSON.stringify(links)}
 Adresy wydawców z ostatniego wyszukiwania: ${JSON.stringify(researchLinks)}
 ${useResearchSources ? 'Użytkownik wskazał adresy z wyszukiwania. Przeczytaj właściwe źródło przed odpowiedzią lub propozycją zmian. Uwzględnij wcześniejszą prośbę o dodanie wzmianki.' : ''}
 ${onlyResearch ? 'Ta tura służy wyszukiwaniu. Jeśli wiadomość zawiera sam temat, wyszukaj źródła i przedstaw wyniki w czacie.' : ''}
-${searchEnabled ? searchEnabledInstructions : searchDisabledInstructions}`;
+${proposalOnly ? 'Przygotuj propozycję i użyj askForApproval. Zaczekaj na zgodę również przy pustym szkicu.' : ''}
+${confirming ? 'Użytkownik zatwierdził poprzednią propozycję. Ponownie odczytaj cytowane materiały i zapisz potwierdzone wzmianki. Jeśli ponowny odczyt się nie powiedzie, zgłoś to. Nie proś ponownie o zgodę na ten sam zakres.' : ''}
+${searchEnabled ? searchEnabledInstructions : searchDeferred ? 'W tej turze skorzystaj z dostępnych adresów. Nie uruchamiaj nowego wyszukiwania.' : searchDisabledInstructions}`;
 }
 
 export const invalidToolJsonPrompt =

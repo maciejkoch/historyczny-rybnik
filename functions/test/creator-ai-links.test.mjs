@@ -3,6 +3,9 @@ import { test } from 'node:test';
 import {
   creatorAiLinkTool,
   chatSourceLinks,
+  draftChangeRequested,
+  readResearchLinks,
+  READ_LINKS_HEADING,
   PUBLISHER_LINKS_HEADING,
   recentResearchLinks,
   researchSourcesRequested,
@@ -151,4 +154,30 @@ test('later turns can refer to the latest publisher addresses, including PDF nam
   assert.equal(researchSourcesRequested('na podstawie tych adresow ktore znalazles'), true);
   assert.equal(researchSourcesRequested('Wykorzystaj wcześniej znalezione źródła'), true);
   assert.equal(researchSourcesRequested('Na podstawie załączonego pliku'), false);
+  assert.equal(draftChangeRequested('ok, swietne. zrob wzmianki'), true);
+  assert.equal(draftChangeRequested('sam zaproponuj!'), true);
+  assert.equal(draftChangeRequested('znajdz materialy z ktorych mozna utworzyc wzmianki'), false);
+  const proposal =
+    `Proponuję wzmiankę.\n\n${READ_LINKS_HEADING}\n\n- [PDF](<${pdf}>) · s. 3` +
+    `${publisherSection}- <${recordUrl}>`;
+  assert.deepEqual(readResearchLinks(proposal), [pdf]);
+});
+
+test('a catalog result remains a lead and cannot support a mention', async () => {
+  const links = reader({
+    analyzeUrl: async (url) => ({
+      text: JSON.stringify({
+        findings: [{ page: null, status: 'metadata_only', detail: 'Tytuł katalogowy.' }],
+      }),
+      raw: { steps: [{ type: 'url_context_result', result: [{ url, status: 'success' }] }] },
+    }),
+  });
+  const result = await links.tool({
+    link: 1,
+    question: 'Jaki fakt historyczny opisuje publikacja?',
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /opis.* publikacji/u);
+  assert.equal(links.found([pageUrl]), false);
+  assert.deepEqual(links.citations(), []);
 });

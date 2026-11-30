@@ -624,6 +624,7 @@ export class CreatorDraft {
     if (!draft || !message || this.chatBlocked()) return;
 
     const webSearch = this.chatWebSearch();
+    const pendingApproval = this.chatApproval();
     this.busy.set(true);
     this.chatError.set('');
     this.chatSources.set([]);
@@ -645,7 +646,13 @@ export class CreatorDraft {
       this.pendingChatMessage.set({ role: 'user', text: message });
       this.chatProgress.set('Uruchamiam AI…');
       const result = await this.creator.chat(
-        { id: draft.id, message, history, ...(webSearch ? { webSearch } : {}) },
+        {
+          id: draft.id,
+          message,
+          history,
+          ...(webSearch ? { webSearch } : {}),
+          ...(pendingApproval ? { pendingApproval } : {}),
+        },
         (event) => {
           if (event.type === 'progress') this.chatProgress.set(event.text);
           else if (event.type === 'source') this.chatSources.update((items) => [...items, event]);

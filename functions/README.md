@@ -20,6 +20,6 @@ Opcjonalne polecenie `npm run creator:local -- --firebase-cli --genkit-metrics` 
 
 `src/creator-ai-links.mjs` odczytuje publiczne linki HTTPS z rozmowy. Gemini URL Context odczytuje publiczne strony, a Vertex AI odczytuje PDF-y przekazane przez publiczne adresy plików. Wynik źródłowy wymaga potwierdzonego odczytu, a tokeny odczytu są uwzględniane w szacunku odpowiedzi.
 
-`src/creator-ai-search.mjs` opcjonalnie udostępnia Google Search w bieżącym żądaniu czatu. Wysyła do osobnego wywołania Gemini temat z bieżącej wiadomości, zbiera cytowane źródła, udostępnia zweryfikowane adresy wydawców z przekierowań Google i raportuje liczbę zapytań. Ostatnia lista adresów z historii czatu jest dostępna dla narzędzia odczytu źródeł w kolejnych turach.
+`src/creator-ai-search.mjs` opcjonalnie udostępnia Google Search w bieżącym żądaniu czatu. Wysyła do osobnego wywołania Gemini temat z bieżącej wiadomości, zbiera cytowane źródła, udostępnia zweryfikowane adresy wydawców z przekierowań Google i raportuje liczbę zapytań. Znalezione adresy są dostępne dla narzędzia odczytu w tej samej turze i w historii czatu. Zatwierdzenie wzmianki ponawia odczyt adresów z propozycji.
 
 [Prompty kreatora](src/creator-prompts/README.md) są w jednym katalogu i obejmują instrukcje rozmowy, kontekst projektu, wyszukiwanie, analizę źródeł oraz opisy narzędzi.

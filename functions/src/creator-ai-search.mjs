@@ -64,6 +64,7 @@ export function creatorAiSearch({
   generate,
   accountUsage,
   fetchRedirect = fetch,
+  registerLinks,
 }) {
   if (!enabled) return null;
   let started = false;
@@ -105,12 +106,15 @@ export function creatorAiSearch({
       const costUsd = accountUsage(usage && { ...usage, custom: undefined });
       signal.throwIfAborted();
       const text = response?.text?.trim().slice(0, 2400);
+      let readableLinks;
       if (sources.length && text) {
         const destinations = await Promise.all(
           sources.map(({ url }) => publisherAddress(url, signal, fetchRedirect)),
         );
         signal.throwIfAborted();
-        publisherCitations = [...new Set(destinations.filter(Boolean))].map((url) => `- <${url}>`);
+        const publishers = [...new Set(destinations.filter(Boolean))];
+        publisherCitations = publishers.map((url) => `- <${url}>`);
+        readableLinks = registerLinks?.(publishers);
       }
       const status = !response
         ? 'Nie udało się wykonać wyszukiwania w Google.'
@@ -130,7 +134,9 @@ export function creatorAiSearch({
           costUsd,
         },
       });
-      return sources.length && text ? { ok: true, text, sources } : { ok: false, error: status };
+      return sources.length && text
+        ? { ok: true, text, sources, ...(readableLinks?.length ? { readableLinks } : {}) }
+        : { ok: false, error: status };
     },
   );
   return {

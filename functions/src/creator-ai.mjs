@@ -10,9 +10,12 @@ import { creatorAiSourceTools, sourceAnalysisSchema } from './creator-ai-sources
 import {
   chatSourceLinks,
   creatorAiLinkTool,
+  draftChangeRequested,
   MAX_CHAT_LINKS,
   PUBLISHER_LINKS_HEADING,
   publicSourceUrl,
+  READ_LINKS_HEADING,
+  readResearchLinks,
   recentResearchLinks,
   researchSourcesRequested,
 } from './creator-ai-links.mjs';
@@ -136,7 +139,7 @@ export function createCreatorAi({
     checkAccess(request);
     const parsed = aiChatRequestSchema.safeParse(request.data);
     if (!parsed.success) throw new HttpsError('invalid-argument', 'Nieprawidłowe polecenie AI.');
-    const { id, history, message, webSearch } = parsed.data;
+    const { id, history, message, webSearch, pendingApproval } = parsed.data;
     const draft = await readCreatorAiDraft(db, id);
     const sources = openSources?.(id);
     const currentLinks = chatSourceLinks(message);
@@ -145,29 +148,44 @@ export function createCreatorAi({
       .reverse()
       .flatMap(({ text }) => chatSourceLinks(text));
     const researchLinks = recentResearchLinks(history);
-    const useResearchSources = researchLinks.length > 0 && researchSourcesRequested(message);
-    const links = [...new Set([...currentLinks, ...researchLinks, ...recentUserLinks])].slice(
-      0,
-      MAX_CHAT_LINKS,
-    );
     const previousReply = history.at(-1);
-    const approvalLinks =
-      /^(?:zatwierdzam|zgadzam si[ęe]|tak\b|zapisz|dodaj)/iu.test(message) &&
-      previousReply?.role === 'model'
-        ? chatSourceLinks(previousReply.text).filter((url) => links.includes(url))
-        : [];
+    const acknowledgement = /^(?:ok(?:ej)?|tak|zgoda|potwierdzam)[.!\s]*$/iu.test(message);
+    const confirming =
+      previousReply?.role === 'model' &&
+      (/^(?:zatwierdzam|zgadzam si[ęe])(?:\s|[.!]|$)/iu.test(message) ||
+        (pendingApproval && acknowledgement));
+    const approvalLinks = confirming ? readResearchLinks(previousReply.text) : [];
+    const editingRequested = confirming || draftChangeRequested(message);
+    const useResearchSources =
+      researchLinks.length > 0 &&
+      !confirming &&
+      (researchSourcesRequested(message) ||
+        (editingRequested && /wzmian|proponuj|propozy|zrob|zrób/iu.test(message)));
+    const searchAllowed = Boolean(
+      webSearch &&
+      !confirming &&
+      !acknowledgement &&
+      (!useResearchSources ||
+        /(?:znajd[źz]|wyszukaj|poszukaj).*?(?:now|inn|dodatkow)/iu.test(message) ||
+        (editingRequested && /na (?:podstawie|postawie)\s+[^.!?]{8,}/iu.test(message))),
+    );
+    const links = [
+      ...new Set([...currentLinks, ...approvalLinks, ...researchLinks, ...recentUserLinks]),
+    ].slice(0, MAX_CHAT_LINKS);
     const requiredLinks = currentLinks.length
       ? currentLinks
-      : useResearchSources
-        ? researchLinks
-        : approvalLinks;
-    const editingRequested =
-      /^(?:prosz[ęe][, ]+)?(?:dodaj|dopisz|zapisz|wpisz|uzupe[łl]nij|zmie[ńn]|popraw|ustaw|usu[ńn]|zatwierdzam|zgadzam si[ęe]|tak\b)/iu.test(
-        message,
-      );
-    const onlyResearch = Boolean(webSearch && !editingRequested && !useResearchSources);
-    const requiredSource = Boolean(sources && sourceRequested(message, history));
-    const maxSteps = requiredSource || links.length || webSearch ? MAX_SOURCE_STEPS : MAX_STEPS;
+      : confirming
+        ? approvalLinks
+        : useResearchSources
+          ? researchLinks
+          : [];
+    const onlyResearch = searchAllowed && !editingRequested && !useResearchSources;
+    const proposalOnly = !confirming && /^(?:sam\s+)?zaproponuj(?:\s|[.!?]|$)/iu.test(message);
+    const requestMessage = confirming ? 'Zatwierdzam przedstawiony plan.' : message;
+    const requiredSource = Boolean(
+      sources && !requiredLinks.length && sourceRequested(requestMessage, history),
+    );
+    const maxSteps = requiredSource || links.length || searchAllowed ? MAX_SOURCE_STEPS : MAX_STEPS;
     const evidence = createSourceEvidence();
     const hasContent = (value) => {
       if (typeof value === 'string') return Boolean(value.trim());
@@ -186,7 +204,7 @@ export function createCreatorAi({
     ]);
     const messages = [
       ...history.map(({ role, text }) => ({ role, content: [{ text }] })),
-      { role: 'user', content: [{ text: message }] },
+      { role: 'user', content: [{ text: requestMessage }] },
     ];
     let costUsd = 0;
     let costComplete = true;
@@ -201,15 +219,21 @@ export function createCreatorAi({
     let retriedInvalidJson = false;
     let modelStep = 0;
     let approval;
-    let sourceReported = false;
+    let lastSourceResult;
     let linkReader;
     let search;
+    const discoveredLinks = [];
     const reply = (text, askForApproval = false) => {
       const citations = linkReader?.citations() ?? [];
+      text = text
+        .split(
+          /\n(?:\*\*)?(?:Odczytane źródła|Źródła znalezione w Google|Bezpośrednie adresy wydawców)(?:\*\*)?\s*(?=\n|$)/u,
+        )[0]
+        .trim();
       const foundOnWeb = search?.citations() ?? [];
       const publisherLinks = search?.publisherCitations() ?? [];
       const sourceSuffix = [
-        ...(citations.length ? [`**Odczytane źródła**\n\n${citations.join('\n')}`] : []),
+        ...(citations.length ? [`${READ_LINKS_HEADING}\n\n${citations.join('\n')}`] : []),
         ...(foundOnWeb.length
           ? [`**Źródła znalezione w Google**\n\n${foundOnWeb.join('\n')}`]
           : []),
@@ -243,8 +267,8 @@ export function createCreatorAi({
       reply(
         writes
           ? 'Zapisałem dane podane w rozmowie. Brak odczytanego fragmentu źródła, który można potwierdzić dla wzmianki.'
-          : sourceReported
-            ? 'Brak potwierdzonego fragmentu źródła. Szczegóły odczytu są dostępne przy odpowiedzi.'
+          : lastSourceResult
+            ? `Brak potwierdzonego fragmentu źródła. ${lastSourceResult}`
             : 'Nie udało się sprawdzić treści źródła w tej odpowiedzi.',
       );
 
@@ -264,7 +288,7 @@ export function createCreatorAi({
       }
       const { ai, askForApproval } = runtime;
       const reportSource = (event) => {
-        if (event.type === 'source') sourceReported = true;
+        if (event.type === 'source') lastSourceResult = event.text;
         return send(event);
       };
       const analyzePdf = (prompt) =>
@@ -287,26 +311,35 @@ export function createCreatorAi({
             analyze: analyzePdf,
           })
         : [];
-      linkReader = links.length
-        ? creatorAiLinkTool({
-            ai,
-            links,
-            signal,
-            send: reportSource,
-            accountUsage,
-            analyzePdfUrl: (url, question) => analyzePublicPdf(pdfAuth, url, question, signal),
-            analyzeUrl: (url, question) =>
-              ai.generate({
-                model: vertexAI.model(MODEL),
-                system: sourceUrlSystem,
-                prompt: sourceUrlPrompt(url, question),
-                abortSignal: signal,
-                config: { maxOutputTokens: 1600, store: false, tools: [{ urlContext: {} }] },
-              }),
-          })
-        : null;
+      linkReader =
+        links.length || searchAllowed
+          ? creatorAiLinkTool({
+              ai,
+              links,
+              signal,
+              send: reportSource,
+              accountUsage,
+              analyzePdfUrl: (url, question) => analyzePublicPdf(pdfAuth, url, question, signal),
+              analyzeUrl: (url, question) =>
+                ai.generate({
+                  model: vertexAI.model(MODEL),
+                  system: sourceUrlSystem,
+                  prompt: sourceUrlPrompt(url, question),
+                  abortSignal: signal,
+                  config: { maxOutputTokens: 1600, store: false, tools: [{ urlContext: {} }] },
+                }),
+            })
+          : null;
       search = creatorAiSearch({
-        enabled: webSearch,
+        enabled: searchAllowed,
+        registerLinks: (urls) =>
+          urls.flatMap((url) => {
+            if (!links.includes(url) && links.length < MAX_CHAT_LINKS) links.push(url);
+            const index = links.indexOf(url);
+            if (index < 0) return [];
+            discoveredLinks.push(url);
+            return [{ link: index + 1, url }];
+          }),
         ai,
         message,
         signal,
@@ -322,9 +355,13 @@ export function createCreatorAi({
           }),
       });
       const readTools = [...sourceTools, ...(linkReader ? [linkReader.tool] : [])];
+      const linksToVerify = () => {
+        if (confirming || currentLinks.length) return requiredLinks;
+        return editingRequested ? [...requiredLinks, ...discoveredLinks] : requiredLinks;
+      };
       const missingEvidence = () =>
         (requiredSource && !evidence.found) ||
-        (requiredLinks.length > 0 && !linkReader.found(requiredLinks));
+        (linksToVerify().length > 0 && !linkReader.found(linksToVerify()));
       const editDraft = ai.dynamicTool(editToolConfig, (input) => {
         // Genkit can dispatch several tools in parallel. Keep draft writes in
         // request order, with a separate queue for each administrator's turn.
@@ -337,9 +374,14 @@ export function createCreatorAi({
             (mention) => !links.includes(publicSourceUrl(mention.sourceUrl)),
           );
           if (
-            (requiredLinks.length && !linkReader.found(requiredLinks)) ||
+            (linksToVerify().length > 0 && !linkReader.found(linksToVerify())) ||
             (linkReader &&
-              !linkReader.permitsMentions(patch.data, draft.data, requiredLinks, requiredSource)) ||
+              !linkReader.permitsMentions(
+                patch.data,
+                draft.data,
+                linksToVerify(),
+                requiredSource,
+              )) ||
             (sources &&
               !(await evidence.permitsMentions(
                 { mentions: attachments },
@@ -420,7 +462,9 @@ export function createCreatorAi({
         if (!approvalPart) return response;
         if (missingEvidence()) {
           const sourceRequests = modelMessage.content.filter((part) =>
-            readTools.some((tool) => tool.__action.name === part.toolRequest?.name),
+            [...readTools, ...(search ? [search.tool] : [])].some(
+              (tool) => tool.__action.name === part.toolRequest?.name,
+            ),
           );
           if (sourceRequests.length)
             return { ...response, message: { ...modelMessage, content: sourceRequests } };
@@ -429,6 +473,15 @@ export function createCreatorAi({
         const plan = approvalInput.safeParse(approvalPart.toolRequest.input);
         if (!plan.success)
           throw new CreatorTurnLimit('AI nie przygotowało czytelnego planu. Ponów polecenie.');
+        const citedLinks = chatSourceLinks(plan.data.proposal);
+        if (
+          linksToVerify().length &&
+          (!citedLinks.length || citedLinks.some((url) => !linkReader.found([url])))
+        ) {
+          throw new CreatorTurnLimit(
+            'Nie udało się potwierdzić fragmentów dla wszystkich proponowanych wzmianek. Szczegóły odczytu są dostępne przy odpowiedzi.',
+          );
+        }
         approval = plan.data.proposal;
         // A pause must win over every other tool in the same model response.
         return {
@@ -469,10 +522,14 @@ export function createCreatorAi({
           emptyNewDraft,
           searchEnabled: !!search,
           onlyResearch,
+          confirming,
+          proposalOnly,
+          searchDeferred: !!webSearch && !searchAllowed,
         }),
         messages,
         tools: [
-          ...(onlyResearch ? [] : [editDraft, askForApproval]),
+          ...(!onlyResearch && !proposalOnly ? [editDraft] : []),
+          ...(!onlyResearch ? [askForApproval] : []),
           ...readTools,
           ...(search ? [search.tool] : []),
         ],

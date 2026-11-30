@@ -106,6 +106,7 @@ test('shows the publisher address separately after reading only the Google redir
         ],
       },
     }),
+    registerLinks: (links) => links.map((url) => ({ link: 2, url })),
     fetchRedirect: async (target, options) => {
       assert.equal(options.redirect, 'manual');
       requests.push(target.href);
@@ -116,7 +117,9 @@ test('shows the publisher address separately after reading only the Google redir
     },
   });
 
-  assert.equal((await search.tool({})).ok, true);
+  const result = await search.tool({});
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.readableLinks, [{ link: 2, url: publisher }]);
   assert.deepEqual(requests, [googleLink, rejectedLink]);
   assert.deepEqual(search.publisherCitations(), [`- <${publisher}>`]);
   assert.equal(search.citations()[0], `- [wydawca.example.org](<${googleLink}>)`);
