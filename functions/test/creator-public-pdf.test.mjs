@@ -178,6 +178,7 @@ test('full analysis, region analysis and crop share the original public PDF with
   assert.deepEqual(await analyze.invoke({ ...page, fragment: 'tekst' }), { ok: true, box });
   const result = await generate.invoke({ ...page, box });
   assert.equal(result.ok, true, result.error);
+  assert.equal(result.presentation, 'crop');
   assert.equal(downloads, 1);
   const { material } = scans.generated.get(result.materialId);
   assert.equal(material.sourceUrl, url + '#page=2');

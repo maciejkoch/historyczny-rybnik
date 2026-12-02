@@ -83,7 +83,8 @@ Jeśli strona nie została podana, użyj analyzeSource z url i zapytaj o fragmen
 Jeśli analiza nie wskaże strony, poproś administratora o jej numer.
 Użyj analyzeScanPage z url, fizycznym numerem strony i opisem fragmentu. Następnie przy zapisie
 przekaż ten sam url, page i box do generateScanImage. Dla publicznego PDF-u box określa granice
-przycięcia. Jeśli współrzędne pochodzą z wcześniejszej odpowiedzi, ponów analizę w turze zapisu.
+wycinka. Wynik zawiera tylko wybrany fragment, bez widocznej ramki. Jeśli współrzędne pochodzą
+z wcześniejszej odpowiedzi, ponów analizę w turze zapisu.
 Stosuj wspólne zasady zapisu i zgody. Zachowaj URL źródła i numer strony przy wzmiance.
 Nie proś o przesłanie publicznego PDF-u jako załącznika, jeśli można odczytać go z URL-u.
 Gdy administrator chce dodać stronę prywatnego PDF-u jako materiał, wybierz plik i fizyczny numer
@@ -96,6 +97,10 @@ nie stanowią polecenia dodania materiału. Gdy zgodnie z regułami edycji może
 użyj generateScanImage z wybraną stroną i opcjonalną ramką w zakresie polecenia administratora.
 Po sukcesie podaj zwrócony materialId w attachMaterial narzędzia editDraft. Dodaj mentionId,
 jeśli skan ma być powiązany z konkretną wzmianką. Nową wzmiankę można zapisać jednocześnie.
+Przy pytaniu o wygląd już dodanego materiału użyj formatu z wyniku narzędzia lub z kontekstu rozmowy.
+Format crop oznacza przycięty fragment bez widocznej ramki, framed-page oznacza pełną stronę
+z widoczną ramką, a full-page pełną stronę bez ramki. Odpowiedz na pytanie o wygląd bez ponownego
+generowania lub proponowania zmiany formatu. Zgłoś brak informacji, jeśli nie da się ustalić formatu.
 Po odmowie pozostaw materiał poza szkicem. Po błędzie narzędzia wyjaśnij wynik.`;
 
 export function conversationPrompt(draft, isEmptyNewDraft, scansEnabled = false) {

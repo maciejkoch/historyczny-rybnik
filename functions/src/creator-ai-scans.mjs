@@ -153,13 +153,14 @@ export function creatorAiScanTools({ ai, sources, bucket, signal, send, accountU
       if (scan.url && !scan.box) return fail('Podaj współrzędne wycinka z publicznego PDF-u.');
       if (generating) return fail('W tej odpowiedzi można wygenerować jeden skan.');
       generating = true;
+      const presentation = scan.url ? 'crop' : scan.box ? 'framed-page' : 'full-page';
       await send({ type: 'progress', text: 'Generuję obraz strony i miniaturę.' });
       const { image, name, sourceUrl } = await render(scan);
       const input = sharp(image, { limitInputPixels: 12_000_000, failOn: 'error' });
       if (scan.box) {
         const dimensions = await input.metadata();
         const region = pixelBox(scan.box, dimensions);
-        if (scan.url) input.extract(region);
+        if (presentation === 'crop') input.extract(region);
         else input.composite([{ input: renderedBox(region, dimensions) }]);
       }
       const encoded = await encodeCreatorMaterial(input);
@@ -188,7 +189,7 @@ export function creatorAiScanTools({ ai, sources, bucket, signal, send, accountU
         }
         signal.throwIfAborted();
         generated.set(material.materialId, { material, files, state: 'pending' });
-        return { ok: true, materialId: material.materialId };
+        return { ok: true, materialId: material.materialId, presentation };
       } catch (error) {
         await discard(files);
         throw error;
