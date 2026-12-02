@@ -27,6 +27,11 @@ import { aiChatRequestSchema, aiChatReplySchema } from './contracts/creator-ai.m
 
 const PROJECT = 'historyczny-rybnik';
 const MODEL = 'gemini-3.5-flash-lite';
+// Standard global endpoint rates in USD per million tokens.
+const modelRates = new Map([
+  [MODEL, { input: 0.3, cached: 0.03, output: 2.5 }],
+  ['gemini-3.5-flash', { input: 1.5, cached: 0.15, output: 9 }],
+]);
 const sourceOutput = { jsonSchema: z.toJSONSchema(sourceAnalysisSchema, { target: 'draft-07' }) };
 class CreatorTurnError extends Error {}
 
@@ -36,14 +41,15 @@ function isInvalidModelJson(error) {
   return error instanceof Error && error.message.includes('Model generated invalid JSON syntax');
 }
 
-function estimateModelCost(usage) {
+export function estimateModelCost(usage, model = MODEL) {
   if (typeof usage?.inputTokens !== 'number' || typeof usage.outputTokens !== 'number') return null;
-  // Standard global endpoint rates in USD per million tokens.
+  const rates = modelRates.get(model);
+  if (!rates) return null;
   const cached = Math.min(usage.cachedContentTokens ?? 0, usage.inputTokens);
   return (
-    ((usage.inputTokens - cached + (usage.custom?.toolUseTokens ?? 0)) * 0.3 +
-      cached * 0.03 +
-      (usage.outputTokens + (usage.thoughtsTokens ?? 0)) * 2.5) /
+    ((usage.inputTokens - cached + (usage.custom?.toolUseTokens ?? 0)) * rates.input +
+      cached * rates.cached +
+      (usage.outputTokens + (usage.thoughtsTokens ?? 0)) * rates.output) /
     1_000_000
   );
 }
@@ -53,7 +59,9 @@ export function createCreatorAi({
   checkAccess = authorizeCreator,
   metrics = false,
   modelPlugin = vertexAI,
+  sourceModel = MODEL,
 } = {}) {
+  if (!modelRates.has(sourceModel)) throw new Error('Unsupported creator source model');
   let runtime;
   async function runTurn(
     db,
@@ -86,12 +94,13 @@ export function createCreatorAi({
     const signal = connectionSignal;
     let costUsd = 0;
     let costComplete = true;
-    const accountUsage = (usage) => {
-      const cost = estimateModelCost(usage);
+    const accountUsage = (usage, model = MODEL) => {
+      const cost = estimateModelCost(usage, model);
       if (cost === null) costComplete = false;
       else costUsd += cost;
       return cost;
     };
+    const accountSourceUsage = (usage) => accountUsage(usage, sourceModel);
     let pendingWrites = Promise.resolve();
     let retriedInvalidJson = false;
     let modelStep = 0;
@@ -148,18 +157,19 @@ export function createCreatorAi({
         bucket &&
         creatorAiScanTools({
           ai,
+          draftId: id,
           sources,
           bucket,
           signal,
           send,
-          accountUsage,
-          model: vertexAI.model(MODEL),
+          accountUsage: accountSourceUsage,
+          model: vertexAI.model(sourceModel),
         });
       const editSchema = scans ? scanEditSchema : draftDataSchema;
       await send({ type: 'progress', text: 'Analizuję szkic i polecenie.' });
       const analyzePdf = (prompt) =>
         ai.generate({
-          model: vertexAI.model(MODEL),
+          model: vertexAI.model(sourceModel),
           system: sourceSystem,
           prompt,
           output: sourceOutput,
@@ -173,7 +183,7 @@ export function createCreatorAi({
             sources,
             signal,
             send,
-            accountUsage,
+            accountUsage: accountSourceUsage,
             analyze: analyzePdf,
           })
         : [];
@@ -324,6 +334,11 @@ export function createCreatorAi({
         retriedInvalidJson,
         aborted: signal.aborted,
         invalidModelJson: isInvalidModelJson(error),
+        code:
+          typeof error.code === 'number' ||
+          (typeof error.code === 'string' && /^[A-Z0-9_-]{1,32}$/iu.test(error.code))
+            ? error.code
+            : undefined,
       });
       throw new HttpsError('unavailable', 'AI nie ukończyło pracy. Sprawdź aktualny szkic.');
     } finally {

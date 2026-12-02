@@ -36,7 +36,7 @@ Przygotowanie mapy i wymagania Pythona: [maps/README.md](maps/README.md). `fires
 | --- | --- |
 | `npm run ng` | Angular CLI. |
 | `npm start` | Lokalny serwer Angular; katalog i szczegóły miejsc przekazuje do publicznego API dev przez `proxy.conf.json`. |
-| `npm run creator:local -- --firebase-cli` | Lokalny backend kreatora na loopback, z rzeczywistą bazą dev i logowaniem operatora Firebase CLI; bez flagi używa ADC. Panel AI wymaga dodatkowo dostępu tożsamości operatora do Gemini. Opcja `--genkit-metrics` włącza lokalny eksport metryk i wymaga uprawnień do Cloud Monitoring. |
+| `npm run creator:local -- --firebase-cli` | Lokalny backend kreatora na loopback, z rzeczywistą bazą dev i logowaniem operatora Firebase CLI; bez flagi używa ADC. Panel AI wymaga dodatkowo dostępu tożsamości operatora do Gemini. Opcja `--genkit-metrics` włącza lokalny eksport metryk i wymaga uprawnień do Cloud Monitoring. Opcja `--source-model=gemini-3.5-flash` przełącza analizę źródeł i weryfikację ramki na Flash do lokalnych porównań. |
 | `npm run build` | Build Angulara i SSR, konfiguracja Hosting oraz weryfikacja artefaktów; bez połączenia z bazą. |
 | `npm run watch` | Build deweloperski w trybie obserwacji. |
 | `npm run preview` | Build i publikacja 30-dniowego kanału Hosting `faza-1`. |

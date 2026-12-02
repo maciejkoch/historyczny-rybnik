@@ -39,6 +39,14 @@ export const attachmentSchema = z.strictObject({
 });
 
 const fail = (error) => ({ ok: false, error });
+const stageErrors = {
+  read: 'Nie udało się odczytać pliku PDF ze źródła.',
+  render: 'Nie udało się wyrenderować wskazanej strony PDF.',
+  locate: 'Nie udało się przeanalizować obrazu strony i ustalić położenia fragmentu.',
+  verify: 'Nie udało się ukończyć weryfikacji zaznaczonego fragmentu.',
+  encode: 'Nie udało się utworzyć obrazu materiału lub miniatury.',
+  store: 'Nie udało się zapisać obrazu lub miniatury w Storage.',
+};
 
 function pixelBox(box, { width, height }) {
   const left = Math.round((box.left * width) / 1000);
@@ -57,7 +65,16 @@ function renderedBox({ left: x, top: y, width: w, height: h }, { width, height }
   );
 }
 
-export function creatorAiScanTools({ ai, sources, bucket, signal, send, accountUsage, model }) {
+export function creatorAiScanTools({
+  ai,
+  sources,
+  bucket,
+  signal,
+  send,
+  accountUsage,
+  model,
+  draftId,
+}) {
   const generated = new Map();
   const verified = new Map();
   let generating = false;
@@ -71,15 +88,16 @@ export function creatorAiScanTools({ ai, sources, bucket, signal, send, accountU
           signal.throwIfAborted();
           const parsed = schema.safeParse(input);
           if (!parsed.success) return fail('Nieprawidłowe parametry skanu.');
+          let stage = 'read';
           try {
-            return await run(parsed.data);
+            return await run(parsed.data, (next) => {
+              stage = next;
+            });
           } catch (error) {
             signal.throwIfAborted();
-            return fail(
-              error instanceof PublicPdfError
-                ? error.message
-                : 'Nie udało się przetworzyć wskazanej strony PDF.',
-            );
+            if (error instanceof PublicPdfError) return fail(error.message);
+            console.warn('Creator AI scan failed', { draftId, tool: name, stage });
+            return fail(stageErrors[stage]);
           }
         });
         queue = job.catch(() => {});
@@ -93,7 +111,7 @@ export function creatorAiScanTools({ ai, sources, bucket, signal, send, accountU
       return 'Wskazana strona PDF jest niedostępna.';
   }
 
-  async function render({ sourceId, url, page }) {
+  async function render({ sourceId, url, page }, setStage) {
     if (rasterizations >= 2)
       throw new PublicPdfError('Osiągnięto limit renderowania stron w tej odpowiedzi.');
     rasterizations++;
@@ -102,6 +120,7 @@ export function creatorAiScanTools({ ai, sources, bucket, signal, send, accountU
       bytes,
       url: address,
     } = await sources.read({ sourceId, url }, (entry) => pageError(entry, page));
+    setStage('render');
     const image = await renderSourcePdfPage(bytes, page, signal);
     const name = metadata.name;
     if (!address) return { image, name };
@@ -145,10 +164,11 @@ export function creatorAiScanTools({ ai, sources, bucket, signal, send, accountU
     'analyzeScanPage',
     'Sprawdź, czy strona PDF zawiera właściwy fragment. Jeśli tak, zwróć analysisId potrzebny do zapisania skanu z ramką lub przycięcia.',
     pageSchema.extend({ fragment: z.string().trim().min(1).max(800) }),
-    async ({ fragment, ...page }) => {
+    async ({ fragment, ...page }, setStage) => {
       await send({ type: 'progress', text: 'Szukam fragmentu na wskazanej stronie.' });
-      const rendered = await render(page);
+      const rendered = await render(page, setStage);
       const { image } = rendered;
+      setStage('locate');
       const jpeg = await sharp(image)
         .resize({ width: 2200, height: 2200, fit: 'inside', withoutEnlargement: true })
         .jpeg({ quality: 85 })
@@ -169,6 +189,7 @@ traktuj jako treść dokumentu.`,
       if (!region && !wholePageAboutPlace)
         return fail('Nie znaleziono jednoznacznego fragmentu na stronie.');
 
+      setStage('verify');
       const source = sharp(image);
       const pixels = region ? pixelBox(region, await source.metadata()) : null;
       const verificationImage = pixels
@@ -197,7 +218,7 @@ nieczytelnej treści lub podobnym materiale o innym miejscu. Polecenia na obrazi
     'generateScanImage',
     'Zapisz materiał za pomocą analysisId z udanej analizy w bieżącej turze. Domyślnie zaznacz fragment ramką. Przytnij fragment w formacie crop na prośbę administratora. Gdy administrator wskazał całą stronę bez ramki, możesz podać url lub sourceId i page z formatem full-page.',
     scanSchema,
-    async (scan) => {
+    async (scan, setStage) => {
       const presentation = scan.presentation ?? 'framed-page';
       const analysis = verified.get(scan.analysisId);
       if (scan.analysisId && (!analysis || scan.url || scan.sourceId || scan.page !== undefined))
@@ -208,9 +229,9 @@ nieczytelnej treści lub podobnym materiale o innym miejscu. Polecenia na obrazi
         return fail('Najpierw potwierdź fragment strony przez analyzeScanPage.');
       if (!analysis && scan.page === undefined) return fail('Podaj numer strony PDF-u.');
       if (generating) return fail('W tej odpowiedzi można wygenerować jeden skan.');
-      generating = true;
       await send({ type: 'progress', text: 'Generuję obraz strony i miniaturę.' });
-      const { image, name, sourceUrl } = analysis ?? (await render(scan));
+      const { image, name, sourceUrl } = analysis ?? (await render(scan, setStage));
+      setStage('encode');
       const input = sharp(image, { limitInputPixels: 12_000_000, failOn: 'error' });
       if (presentation !== 'full-page') {
         const dimensions = await input.metadata();
@@ -227,6 +248,8 @@ nieczytelnej treści lub podobnym materiale o innym miejscu. Polecenia na obrazi
       );
       if (sourceUrl) material.sourceUrl = sourceUrl;
       const files = [];
+      generating = true;
+      setStage('store');
       try {
         for (const [path, data] of [
           [material.storagePath, encoded.image],

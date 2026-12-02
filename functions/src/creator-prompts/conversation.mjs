@@ -110,7 +110,8 @@ z widoczną ramką, a full-page pełną stronę bez ramki. Odpowiedz na pytanie 
 generowania lub proponowania zmiany formatu. Gdy administrator sygnalizuje, że brakuje oczekiwanej
 ramki, potraktuj to jako korektę formatu i ustal zakres zmiany według wspólnych zasad zapisu.
 Zgłoś brak informacji, jeśli nie da się ustalić dotychczasowego formatu.
-Po odmowie pozostaw materiał poza szkicem. Po błędzie narzędzia wyjaśnij wynik.`;
+Po odmowie pozostaw materiał poza szkicem. Po błędzie użyj etapu podanego przez narzędzie.
+Jeśli narzędzie odrzuciło wynik analizy, opisz brak potwierdzenia fragmentu w źródle.`;
 
 export function conversationPrompt(draft, isEmptyNewDraft, scansEnabled = false) {
   return `${conversationSystem}

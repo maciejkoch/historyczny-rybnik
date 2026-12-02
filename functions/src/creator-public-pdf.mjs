@@ -126,9 +126,37 @@ export async function downloadPublicPdf(address, signal, { resolve = lookup, req
 
 export function creatorTurnSources({ attachments, links, signal, download = downloadPublicPdf }) {
   let document;
+  async function downloadSource(url) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await download(url, signal);
+      } catch (error) {
+        signal.throwIfAborted();
+        const timedOut =
+          error.name === 'TimeoutError' || ['ABORT_ERR', 'ETIMEDOUT'].includes(error.code);
+        if (!timedOut && !['ECONNRESET', 'EAI_AGAIN'].includes(error.code)) throw error;
+        if (attempt === 1)
+          throw new PublicPdfError(
+            timedOut
+              ? 'Serwer źródłowy nie zwrócił PDF-u w limicie czasu.'
+              : 'Połączenie z serwerem źródłowym przerwano podczas pobierania PDF-u.',
+          );
+      }
+    }
+  }
   async function load(url) {
-    const bytes = await download(url, signal);
-    const { pages } = await inspectSourcePdf(bytes, signal);
+    const bytes = await downloadSource(url);
+    let pages;
+    try {
+      ({ pages } = await inspectSourcePdf(bytes, signal));
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error.name === 'TimeoutError')
+        throw new PublicPdfError('Przekroczono czas sprawdzania pobranego PDF-u.');
+      throw new PublicPdfError(
+        'Nie udało się otworzyć pobranego PDF-u lub plik przekracza limit stron.',
+      );
+    }
     return {
       bytes,
       url,

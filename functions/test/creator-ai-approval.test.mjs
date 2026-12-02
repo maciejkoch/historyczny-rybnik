@@ -3,11 +3,23 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { Timestamp } from 'firebase-admin/firestore';
 import { genkitPlugin } from 'genkit/plugin';
-import { createCreatorAi } from '../src/creator-ai.mjs';
+import { createCreatorAi, estimateModelCost } from '../src/creator-ai.mjs';
 import { sourcePdf } from './fixtures/source-pdf.mjs';
 
 const draft = { name: 'Miejsce', description: 'Dotychczasowy opis' };
 const patch = { description: 'Proponowany opis', historicalAddress: 'Rynek' };
+
+test('source analysis can use Flash pricing while chat keeps Flash-Lite pricing', () => {
+  const usage = {
+    inputTokens: 1000,
+    cachedContentTokens: 200,
+    outputTokens: 50,
+    thoughtsTokens: 25,
+  };
+  assert.equal(estimateModelCost(usage), 0.0004335);
+  assert.equal(estimateModelCost(usage, 'gemini-3.5-flash'), 0.001905);
+  assert.throws(() => createCreatorAi({ sourceModel: 'unsupported' }), /Unsupported/);
+});
 
 function setup(initial, existingPlace = false, scan) {
   const modelInputs = [];

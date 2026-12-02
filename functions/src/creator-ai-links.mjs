@@ -58,13 +58,21 @@ export function homepageDomains(links) {
   return [...new Set(homepages.map(({ hostname }) => hostname.replace(/^www\./u, '')))];
 }
 
-const linkInput = z
-  .strictObject({
-    url: z.string().min(1).max(2000).optional(),
-    link: z.int().min(1).max(MAX_CHAT_LINKS).optional(),
-    question: z.string().trim().min(1).max(800),
-  })
-  .refine(({ url, link }) => Boolean(url) !== (link !== undefined));
+const linkInput = z.strictObject({
+  url: z
+    .string()
+    .min(1)
+    .max(2000)
+    .optional()
+    .describe('Dokładny URL z rozmowy. Alternatywnie podaj numer w polu link.'),
+  link: z
+    .int()
+    .min(1)
+    .max(MAX_CHAT_LINKS)
+    .optional()
+    .describe('Numer linku w rozmowie. Alternatywnie podaj url.'),
+  question: z.string().trim().min(1).max(800),
+});
 
 function readUrlFindings(response, url) {
   const confirmed = response.raw?.steps?.some(
@@ -90,7 +98,16 @@ export function creatorAiLinkTool({ ai, links, signal, send, analyzeUrl, account
 
   async function read(input) {
     const { question } = input;
-    const url = input.url ? publicSourceUrl(input.url) : links[input.link - 1];
+    const indexedUrl = links[input.link - 1];
+    const url = input.url
+      ? publicSourceUrl(input.url)
+      : input.link !== undefined
+        ? indexedUrl
+        : links.length === 1
+          ? links[0]
+          : undefined;
+    if (input.url && input.link !== undefined && url !== indexedUrl)
+      return failure('Adres i numer linku wskazują różne źródła. Podaj dokładny URL z rozmowy.');
     const link = links.indexOf(url) + 1;
     if (!link) return failure('Wybierz link z listy źródeł dostępnych w rozmowie.');
     if (reads >= maxReads) return failure('Osiągnięto limit odczytów linków w tej odpowiedzi.');
@@ -144,7 +161,9 @@ export function creatorAiLinkTool({ ai, links, signal, send, analyzeUrl, account
       const job = queue.then(() => {
         signal.throwIfAborted();
         const parsed = linkInput.safeParse(input);
-        return parsed.success ? read(parsed.data) : failure('Nieprawidłowe parametry linku.');
+        return parsed.success
+          ? read(parsed.data)
+          : failure('Podaj pytanie o treść i dokładny URL z rozmowy albo numer linku.');
       });
       queue = job.catch(() => {});
       return job;

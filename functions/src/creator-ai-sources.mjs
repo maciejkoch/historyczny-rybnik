@@ -92,7 +92,20 @@ export function creatorAiSourceTools({
         (reference.url && error.code === 'invalid-argument')
       )
         return readFailure(error.message);
-      return readFailure('Nie udało się pobrać źródła do analizy.');
+      console.warn('Creator AI source read failed', {
+        draftId,
+        sourceKind: reference.url ? 'url' : 'attachment',
+        code:
+          typeof error.code === 'number' ||
+          (typeof error.code === 'string' && /^[A-Z0-9_-]{1,32}$/iu.test(error.code))
+            ? error.code
+            : undefined,
+      });
+      return readFailure(
+        reference.url
+          ? 'Nie udało się pobrać PDF-u z podanego linku.'
+          : 'Nie udało się odczytać załącznika z pamięci plików.',
+      );
     }
 
     const { metadata, bytes, url } = source;

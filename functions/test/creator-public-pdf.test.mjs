@@ -102,6 +102,23 @@ test('the PDF downloader validates PDF bytes and the streamed size independently
   }
 });
 
+test('public PDF reading retries a transient download failure once and reuses the result', async () => {
+  let downloads = 0;
+  const sources = creatorTurnSources({
+    attachments: {},
+    links: [url],
+    signal: signal(),
+    download: async () => {
+      if (++downloads === 1) throw Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' });
+      return sourcePdf();
+    },
+  });
+  const first = await sources.read({ url }, () => {});
+  const later = await sources.read({ url }, () => {});
+  assert.equal(first, later);
+  assert.equal(downloads, 2);
+});
+
 test('full analysis, region analysis and crop share the original public PDF with a page citation', async () => {
   const box = { left: 100, top: 200, right: 550, bottom: 700 };
   const files = new Map();
@@ -250,4 +267,23 @@ test('only a verified fragment can be framed, on the same page that was verified
   const [red, green, blue] = data.subarray((350 * info.width + 125) * info.channels);
   assert.ok(red > green + 50 && red > blue + 50);
   await scans.cleanup();
+});
+
+test('a PDF read failure reports its stage without exposing internal details', async () => {
+  const scans = creatorAiScanTools({
+    ai: { dynamicTool: (_definition, invoke) => invoke },
+    sources: {
+      read: async () => {
+        throw new Error('Untrusted details');
+      },
+    },
+    bucket: {},
+    signal: signal(),
+    send: () => {},
+  });
+  const [analyze] = scans.tools;
+  assert.deepEqual(await analyze({ url, page: 5, fragment: 'tekst' }), {
+    ok: false,
+    error: 'Nie udało się odczytać pliku PDF ze źródła.',
+  });
 });
