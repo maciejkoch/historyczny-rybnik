@@ -79,6 +79,13 @@ Potwierdź zapis dopiero po otrzymaniu pomyślnego wyniku editDraft i podsumuj z
 Proś o brakujące dane zamiast zgadywać.`;
 
 const scanInstructions = `
+Gdy administrator chce dodać wycinek z publicznego PDF-u, użyj bezpośredniego URL-u z rozmowy.
+Jeśli strona nie została podana, ustal ją z odczytu readSourceLink. Jeśli nadal jej nie znasz, zapytaj.
+Użyj analyzeScanPage z url, fizycznym numerem strony i opisem fragmentu. Następnie przy zapisie
+przekaż ten sam url, page i box do generateScanImage. Dla publicznego PDF-u box określa granice
+przycięcia. Jeśli współrzędne pochodzą z wcześniejszej odpowiedzi, ponów analizę w turze zapisu.
+Stosuj wspólne zasady zapisu i zgody. Zachowaj URL źródła i numer strony przy wzmiance.
+Nie proś o przesłanie publicznego PDF-u jako załącznika, jeśli można odczytać go z URL-u.
 Gdy administrator chce dodać stronę prywatnego PDF-u jako materiał, wybierz plik i fizyczny numer
 strony, licząc od początku PDF-u. Zaproponuj całą stronę, jeśli stanowi użyteczny materiał.
 Jeśli trzeba wskazać fragment, użyj analyzeScanPage i zachowaj zwrócony prostokąt.

@@ -106,7 +106,9 @@ Agent może odczytać publiczne linki HTTPS z wiadomości administratora dostęp
 
 Odczyt rekordu katalogowego obejmuje zawartość zwróconą dla tego adresu. Wywołanie wykorzystuje tożsamość wdrożonej funkcji lub lokalnego operatora.
 
-Treść dokumentu dociera do pętli edycji jako ograniczone wyniki analizy. Gemini zwraca je według wspólnego schematu wyników źródłowych. Instrukcja modelu wskazuje, aby oprzeć wzmiankę na odczytanym fragmencie i użyć adresu zwróconego przez narzędzie. Numer strony PDF-u jest opcjonalny i pochodzi z odpowiedzi modelu. Szacunek pokazuje koszt odczytu w szczegółach, koszcie odpowiedzi i sumie rozmowy. Tokeny treści z URL Context wchodzą do szacunku według stawki wejściowej. Linki nie tworzą plików w Storage ani wpisów w rejestrze prywatnych źródeł.
+Treść dokumentu dociera do pętli edycji jako ograniczone wyniki analizy. Gemini zwraca je według wspólnego schematu wyników źródłowych. Instrukcja modelu wskazuje, aby oprzeć wzmiankę na odczytanym fragmencie i użyć adresu zwróconego przez narzędzie. Numer strony PDF-u jest opcjonalny i pochodzi z odpowiedzi modelu. Szacunek pokazuje koszt odczytu w szczegółach, koszcie odpowiedzi i sumie rozmowy. Tokeny treści z URL Context wchodzą do szacunku według stawki wejściowej. Sam odczyt linku nie zapisuje plików.
+
+Do wykonania wycinka `analyzeScanPage` i `generateScanImage` przyjmują bezpośredni URL PDF-u z rozmowy. Backend pobiera jeden dokument do 20 MiB na turę, z limitem 20 sekund i trzech przekierowań. Sprawdza HTTPS, adresy DNS i początek pliku, a każde połączenie zestawia z wcześniej zweryfikowanym adresem IP. Oryginał jest używany w pamięci bieżącej tury. Renderer sprawdza numer strony i limit 500 stron. `generateScanImage` przycina stronę według wskazanego prostokąta, zapisuje obraz i miniaturę w Storage oraz zachowuje w `sourceUrl` adres źródła i fragment `#page=N`, jeśli mieści się w limicie kontraktu. `editDraft` dołącza gotowy materiał według dotychczasowych zasad.
 
 ### Wyszukiwanie w internecie
 

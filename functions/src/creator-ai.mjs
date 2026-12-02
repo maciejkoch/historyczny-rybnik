@@ -152,6 +152,7 @@ export function createCreatorAi({
           send,
           accountUsage,
           model: vertexAI.model(MODEL),
+          links,
         });
       const editSchema = scans ? scanEditSchema : draftDataSchema;
       await send({ type: 'progress', text: 'Analizuję szkic i polecenie.' });

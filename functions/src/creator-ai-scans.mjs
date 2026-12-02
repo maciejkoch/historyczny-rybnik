@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { SOURCE_MAX_PAGES, sourceIdSchema } from './contracts/creator-source.mjs';
+import { publicSourceUrl } from './creator-ai-links.mjs';
 import { creatorMaterialFiles, encodeCreatorMaterial } from './creator-material.mjs';
+import { downloadPublicPdf, PublicPdfError } from './creator-public-pdf.mjs';
 import { renderSourcePdfPage } from './creator-source-pdf.mjs';
 
 const coordinate = z.int().min(0).max(1000);
@@ -13,7 +15,15 @@ const boxSchema = z.strictObject({
   bottom: coordinate,
 });
 const pageSchema = z.strictObject({
-  sourceId: sourceIdSchema,
+  sourceId: sourceIdSchema
+    .optional()
+    .describe('Identyfikator prywatnego źródła. Podaj sourceId albo url.'),
+  url: z
+    .string()
+    .min(1)
+    .max(2000)
+    .optional()
+    .describe('Bezpośredni publiczny URL PDF-u z rozmowy.'),
   page: z.int().min(1).max(SOURCE_MAX_PAGES),
 });
 const scanSchema = pageSchema.extend({ box: boxSchema.optional() });
@@ -28,20 +38,36 @@ export const attachmentSchema = z.strictObject({
 
 const fail = (error) => ({ ok: false, error });
 
-function renderedBox(box, { width, height }) {
-  const x = Math.round((box.left * width) / 1000);
-  const y = Math.round((box.top * height) / 1000);
-  const w = Math.round((box.right * width) / 1000) - x;
-  const h = Math.round((box.bottom * height) / 1000) - y;
-  if (w < 4 || h < 4) throw new Error('Invalid frame');
+function pixelBox(box, { width, height }) {
+  const left = Math.round((box.left * width) / 1000);
+  const top = Math.round((box.top * height) / 1000);
+  const cropWidth = Math.round((box.right * width) / 1000) - left;
+  const cropHeight = Math.round((box.bottom * height) / 1000) - top;
+  if (cropWidth < 4 || cropHeight < 4)
+    throw new PublicPdfError('Wybrany fragment jest za mały lub ma nieprawidłowe współrzędne.');
+  return { left, top, width: cropWidth, height: cropHeight };
+}
+
+function renderedBox({ left: x, top: y, width: w, height: h }, { width, height }) {
   const stroke = Math.min(Math.max(2, Math.round(Math.min(width, height) / 250)), w / 3, h / 3);
   return Buffer.from(
     `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg"><rect x="${x + stroke}" y="${y + stroke}" width="${w - 2 * stroke}" height="${h - 2 * stroke}" fill="none" stroke="#fff" stroke-width="${2 * stroke}"/><rect x="${x + stroke}" y="${y + stroke}" width="${w - 2 * stroke}" height="${h - 2 * stroke}" fill="none" stroke="#b91c1c" stroke-width="${stroke}"/></svg>`,
   );
 }
 
-export function creatorAiScanTools({ ai, sources, bucket, signal, send, accountUsage, model }) {
+export function creatorAiScanTools({
+  ai,
+  sources,
+  bucket,
+  signal,
+  send,
+  accountUsage,
+  model,
+  links = [],
+  readPublicPdf = downloadPublicPdf,
+}) {
   const generated = new Map();
+  let publicDocument;
   let generating = false;
   let rasterizations = 0;
   let queue = Promise.resolve();
@@ -55,9 +81,13 @@ export function creatorAiScanTools({ ai, sources, bucket, signal, send, accountU
           if (!parsed.success) return fail('Nieprawidłowe parametry skanu.');
           try {
             return await run(parsed.data);
-          } catch {
+          } catch (error) {
             signal.throwIfAborted();
-            return fail('Nie udało się przetworzyć wskazanej strony PDF.');
+            return fail(
+              error instanceof PublicPdfError
+                ? error.message
+                : 'Nie udało się przetworzyć wskazanej strony PDF.',
+            );
           }
         });
         queue = job.catch(() => {});
@@ -71,9 +101,24 @@ export function creatorAiScanTools({ ai, sources, bucket, signal, send, accountU
       return 'Wskazana strona PDF jest niedostępna.';
   }
 
-  async function render({ sourceId, page }) {
-    if (rasterizations >= 2) throw new Error('Rasterization limit reached');
+  async function render({ sourceId, url, page }) {
+    if (Boolean(sourceId) === Boolean(url)) throw new PublicPdfError('Podaj jedno źródło PDF-u.');
+    const address = url && publicSourceUrl(url);
+    if (url && (!address || !links.includes(address)))
+      throw new PublicPdfError('Wybierz publiczny URL PDF-u dostępny w tej rozmowie.');
+    if (address && publicDocument && publicDocument.address !== address)
+      throw new PublicPdfError('W jednej odpowiedzi można pobrać jeden publiczny PDF.');
+    if (rasterizations >= 2)
+      throw new PublicPdfError('Osiągnięto limit renderowania stron w tej odpowiedzi.');
     rasterizations++;
+    if (address) {
+      publicDocument ??= { address, bytes: readPublicPdf(address, signal) };
+      const image = await renderSourcePdfPage(await publicDocument.bytes, page, signal);
+      const source = new URL(address);
+      const name = source.hostname;
+      source.hash = `page=${page}`;
+      return { image, name, sourceUrl: source.href.length <= 2000 ? source.href : address };
+    }
     const { metadata, bytes } = await sources.read(sourceId, (entry) => pageError(entry, page));
     const image = await renderSourcePdfPage(bytes, page, signal);
     return { image, name: metadata.name };
@@ -87,7 +132,7 @@ export function creatorAiScanTools({ ai, sources, bucket, signal, send, accountU
 
   const analyze = tool(
     'analyzeScanPage',
-    'Wskaż pozycję ramki wokół konkretnego fragmentu wskazanej strony PDF.',
+    'Wskaż współrzędne konkretnego fragmentu wskazanej strony PDF (załącznik lub publiczny URL).',
     pageSchema.extend({ fragment: z.string().trim().min(1).max(800) }),
     async ({ fragment, ...page }) => {
       await send({ type: 'progress', text: 'Szukam fragmentu na wskazanej stronie.' });
@@ -127,15 +172,21 @@ export function creatorAiScanTools({ ai, sources, bucket, signal, send, accountU
 
   const generate = tool(
     'generateScanImage',
-    'Po zgodzie wygeneruj obraz wskazanej strony z opcjonalną ramką, zapisz go i zwróć materialId.',
+    'Wygeneruj i zapisz materiał. Dla publicznego PDF-u podaj url, page i box (wycinek). Dla załącznika podaj sourceId, page i ewentualnie box (ramka). Zwraca materialId.',
     scanSchema,
     async (scan) => {
+      if (scan.url && !scan.box) return fail('Podaj współrzędne wycinka z publicznego PDF-u.');
       if (generating) return fail('W tej odpowiedzi można wygenerować jeden skan.');
       generating = true;
       await send({ type: 'progress', text: 'Generuję obraz strony i miniaturę.' });
-      const { image, name } = await render(scan);
+      const { image, name, sourceUrl } = await render(scan);
       const input = sharp(image, { limitInputPixels: 12_000_000, failOn: 'error' });
-      if (scan.box) input.composite([{ input: renderedBox(scan.box, await input.metadata()) }]);
+      if (scan.box) {
+        const dimensions = await input.metadata();
+        const region = pixelBox(scan.box, dimensions);
+        if (scan.url) input.extract(region);
+        else input.composite([{ input: renderedBox(region, dimensions) }]);
+      }
       const encoded = await encodeCreatorMaterial(input);
       if (encoded.image.length > maxImageBytes) return fail('Gotowy obraz przekracza 8 MiB.');
       const material = creatorMaterialFiles(
@@ -143,6 +194,7 @@ export function creatorAiScanTools({ ai, sources, bucket, signal, send, accountU
         randomUUID(),
         `${name}, s. ${scan.page}`.slice(0, 500),
       );
+      if (sourceUrl) material.sourceUrl = sourceUrl;
       const files = [];
       try {
         for (const [path, data] of [
