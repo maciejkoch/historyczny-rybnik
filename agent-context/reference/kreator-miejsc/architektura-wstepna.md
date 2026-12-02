@@ -26,7 +26,7 @@ Przed pracą AI interfejs kończy zapis ręcznych zmian. Podczas przetwarzania f
 
 W fazie 7 agent dobiera prywatne źródło bieżącego miejsca. Backend przekazuje cały wybrany plik w granicach limitu do osobnego wywołania Gemini. Agent otrzymuje istotne wyniki i numery stron. Stałe instrukcje i identyczny plik poprzedzają pytanie w kolejnym wywołaniu, co pozwala mierzyć automatyczny cache. [Faza 11](podzial-zadan.md#11-przegląd-architektury-kosztu-i-skuteczności-agenta) porówna ten wariant z ekstrakcją warstwy tekstowej i OCR. Odczyt publicznych linków wklejonych do rozmowy jest osobnym rozszerzeniem po fazie 7. Bieżący mechanizm opisuje TECHNICAL.
 
-AI może wskazać prostokąt fragmentu, zaś deterministyczny kod przygotowuje pełną stronę z ramką i miniaturę. Jakość współrzędnych na przedwojennych gazetach pozostaje do sprawdzenia; użytkownik ogląda propozycję. Rozdzielenie pliku źródłowego, tymczasowego obrazu i publicznej galerii oraz ich cykl życia wymagają szczegółowego projektu. Osoba dodająca materiał odpowiada za prawo do jego udostępnienia, a stan praw nie blokuje dodania ani wyświetlenia.
+AI wskazuje prostokąt fragmentu, a kod przygotowuje pełną stronę z ramką i miniaturę podczas zapisu do szkicu. Administrator ogląda zapisany materiał w karcie szkicu. Jakość współrzędnych na przedwojennych gazetach pozostaje do sprawdzenia. Przepływ pliku od prywatnego źródła do galerii opisuje [plan techniczny fazy 8](plan-fazy-8.md). Osoba dodająca materiał odpowiada za prawo do jego udostępnienia, a stan praw nie blokuje dodania ani wyświetlenia.
 
 ## Koszt
 
@@ -70,7 +70,7 @@ Gemini 2.5 Flash nie jest kandydatem startowym w Google Cloud: karta modelu wska
 
 1. Potwierdzić wywołanie wybranego modelu z docelowej tożsamości funkcji oraz obsługę Genkit, strumieniowania i edycji szkicu w lokalnym prototypie.
 2. Sprawdzić wieloetapową pracę, polskie źródła i ramki na rzeczywistych reprezentatywnych skanach; zmierzyć czas i koszt. Benchmark innych modeli pozostaje późniejszy.
-3. Zaprojektować bezpieczne pobieranie linków, obsługę niezaufanej treści, limity plików i przetwarzania oraz prywatne materiały tymczasowe.
+3. Zaprojektować bezpieczne pobieranie linków, obsługę niezaufanej treści oraz limity plików i przetwarzania.
 4. Doprecyzować zapis dokumentów i instrukcji administratora oraz ponowienia, usuwanie i publikację między Firestore a Storage. Szkice stosują zasadę ostatniego zapisu.
 5. Dobrać IAM oraz ścieżkę lokalnego odbioru zgodną z SECURITY i uwzględnić współdzielone zasoby dev. Nie zakładać uprawnień tylko na podstawie istniejących nazw kont.
 6. Ustalić stawki i sposób zliczania zużycia, limity i powiadamianie; sprawdzić rzeczywiste limity i dostępność wybranych usług w projekcie.
