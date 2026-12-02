@@ -22,7 +22,7 @@ Opcjonalne polecenie `npm run creator:local -- --firebase-cli --genkit-metrics` 
 
 `src/creator-ai-links.mjs` odczytuje publiczne strony i PDF-y z linków HTTPS w rozmowie przez Gemini URL Context. Wynik źródłowy wymaga potwierdzonego odczytu, a tokeny odczytu są uwzględniane w szacunku odpowiedzi.
 
-`src/creator-public-pdf.mjs` pobiera bajty publicznego PDF-u, sprawdza adres i DNS każdego połączenia, ogranicza rozmiar i czas pobierania oraz sprawdza nagłówek pliku. Wspólny czytnik udostępnia PDF z URL-a lub załącznik ze Storage narzędziom agenta. W jednej turze ten sam pobrany PDF służy do znalezienia strony, analizy położenia fragmentu i przycięcia obrazu.
+`src/creator-public-pdf.mjs` pobiera bajty publicznego PDF-u, sprawdza adres i DNS każdego połączenia, ogranicza rozmiar i czas pobierania oraz sprawdza nagłówek pliku. Wspólny czytnik udostępnia PDF z URL-a lub załącznik ze Storage narzędziom agenta. W jednej turze ten sam pobrany PDF służy do znalezienia strony, analizy położenia fragmentu oraz narysowania ramki lub przycięcia obrazu.
 
 `src/creator-ai-search.mjs` opcjonalnie udostępnia Google Search w bieżącym żądaniu czatu. Agent może wykonać do trzech wyszukiwań na turę i zawęzić temat do fragmentu publicznej wiadomości. Narzędzie zwraca kandydatów i zwalidowane adresy wydawców oraz raportuje sumę zapytań. Znalezione adresy można odczytać w tej samej turze i przy kontynuacji rozmowy. Agent dobiera źródła i umieszcza cytowania w odpowiedzi.
 

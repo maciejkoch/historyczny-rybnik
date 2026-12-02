@@ -142,7 +142,7 @@ test('full analysis, region analysis and crop share the original public PDF with
       dynamicTool,
       generate: async ({ prompt }) => {
         assert.match(prompt[0].media.url, /^data:image\/jpeg;base64,/u);
-        return { output: { box } };
+        return { output: { box, wholePageAboutPlace: false } };
       },
     },
     sources,
@@ -175,8 +175,12 @@ test('full analysis, region analysis and crop share the original public PDF with
     [2],
   );
   const page = { url, page: full.findings[0].page };
-  assert.deepEqual(await analyze.invoke({ ...page, fragment: 'tekst' }), { ok: true, box });
-  const result = await generate.invoke({ ...page, box });
+  assert.deepEqual(await analyze.invoke({ ...page, fragment: 'tekst' }), {
+    ok: true,
+    box,
+    wholePageAboutPlace: false,
+  });
+  const result = await generate.invoke({ ...page, box, presentation: 'crop' });
   assert.equal(result.ok, true, result.error);
   assert.equal(result.presentation, 'crop');
   assert.equal(downloads, 1);
@@ -189,4 +193,46 @@ test('full analysis, region analysis and crop share the original public PDF with
   assert.deepEqual([thumb.width, thumb.height], [360, 400]);
   await scans.cleanup();
   assert.equal(files.size, 0);
+});
+
+test('a fragment from a public PDF defaults to a visible frame on the entire page', async () => {
+  const files = new Map();
+  const turnSignal = signal();
+  const sources = creatorTurnSources({
+    attachments: {},
+    links: [url],
+    signal: turnSignal,
+    download: async () => sourcePdf(),
+  });
+  const scans = creatorAiScanTools({
+    ai: { dynamicTool: (_definition, invoke) => invoke },
+    sources,
+    bucket: {
+      file: (path) => ({
+        save: async (bytes) => files.set(path, bytes),
+        getMetadata: async () => [{ generation: '1' }],
+        delete: async () => files.delete(path),
+      }),
+    },
+    signal: turnSignal,
+    send: () => {},
+  });
+  const [, generate] = scans.tools;
+  assert.equal((await generate({ url, page: 2 })).ok, false);
+  const result = await generate({
+    url,
+    page: 2,
+    box: { left: 100, top: 200, right: 550, bottom: 700 },
+  });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.presentation, 'framed-page');
+  const { material } = scans.generated.get(result.materialId);
+  const { data, info } = await sharp(files.get(material.storagePath))
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  assert.deepEqual([info.width, info.height], [1200, 1200]);
+  const [red, green, blue] = data.subarray((350 * info.width + 125) * info.channels);
+  assert.ok(red > green + 50 && red > blue + 50);
+  await scans.cleanup();
 });

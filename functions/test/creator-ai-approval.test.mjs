@@ -189,7 +189,11 @@ test('decisions are ordinary chat messages and the authenticated API rejects leg
 
 test('ordinary conversational approval adds a generated scan and its mention in one draft write', async () => {
   for (const box of [undefined, { left: 100, top: 100, right: 700, bottom: 700 }]) {
-    const scan = { sourceId: randomUUID(), page: 2, ...(box && { box }) };
+    const scan = {
+      sourceId: randomUUID(),
+      page: 2,
+      ...(box ? { box } : { presentation: 'full-page' }),
+    };
     const { send, files, writes, events } = setup(draft, false, scan);
     const { conversationId } = await send({ message: 'Dodaj stronę 2 do wzmianki.' });
     assert.equal(files.size, 0);
