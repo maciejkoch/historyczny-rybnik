@@ -66,35 +66,20 @@ export function createCreatorConversations(ai) {
           turn.error = error;
           throw error;
         }
-        const messages = session.getMessages();
-        if (turn.recordHistory) {
-          session.setMessages([...(turn.modelMessages ?? messages), reply(turn.result.text)]);
-        } else {
-          // The local decision was appended as the latest user message by Genkit.
-          session.setMessages(messages.slice(0, -1));
-        }
-        session.updateCustom(() => ({ pendingApproval: turn.pendingApproval }));
+        const history = turn.modelMessages ?? session.getMessages();
+        session.setMessages([...history, reply(turn.result.text)]);
       });
       return { message: reply(turn.result.text) };
     },
   );
 
-  return async ({
-    owner,
-    id,
-    conversationId,
-    message,
-    signal,
-    send,
-    run,
-    recordHistory = true,
-  }) => {
+  return async ({ owner, id, conversationId, message, signal, send, run }) => {
     const currentId = conversationId ?? randomUUID();
     const sessionId = JSON.stringify([owner, id, currentId]);
     if (activeSessions.has(sessionId))
       throw new HttpsError('aborted', 'Ta rozmowa jest już przetwarzana.');
     const chat = agent.chat({ sessionId });
-    const turn = { run, recordHistory };
+    const turn = { run };
     activeSessions.add(sessionId);
     try {
       await turns.run(turn, async () => {

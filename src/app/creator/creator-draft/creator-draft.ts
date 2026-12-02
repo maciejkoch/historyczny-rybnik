@@ -28,52 +28,12 @@ import { PublicPlaces } from '../../places/public-places';
 import type { Place } from '../../places/place';
 import { validatePublication } from '../../../../functions/src/contracts/publication.mjs';
 import {
-  AI_APPROVAL_MESSAGES,
   AI_MESSAGE_LIMIT,
   WEB_SEARCH_QUERY_RATE_USD,
-  type aiApprovalSchema,
   type aiSourceEventSchema,
 } from '../../../../functions/src/contracts/creator-ai.mjs';
 
 type SourceEvent = z.infer<typeof aiSourceEventSchema>;
-type ChatApproval = z.infer<typeof aiApprovalSchema>;
-type ChatDecision = keyof typeof AI_APPROVAL_MESSAGES;
-
-const draftFieldLabels: Record<string, string> = {
-  name: 'Nazwa',
-  slug: 'Adres URL',
-  description: 'Opis',
-  tags: 'Tagi',
-  documentedPeriod: 'Zakres udokumentowany',
-  existsToday: 'Istnieje do dziś',
-  historicalAddress: 'Adres historyczny',
-  location: 'Lokalizacja',
-  mentions: 'Wzmianki',
-  materials: 'Materiały',
-  from: 'Od',
-  to: 'Do',
-  title: 'Tytuł',
-  publicationDate: 'Data publikacji',
-  documentedDate: 'Data wzmianki',
-  source: 'Źródło',
-  sourceUrl: 'Adres źródła',
-  sourceNote: 'Adnotacja o źródle',
-};
-
-function formatProposedValue(value: unknown): string {
-  if (value === null || value === '') return 'Brak wartości';
-  if (typeof value === 'boolean') return value ? 'Tak' : 'Nie';
-  if (Array.isArray(value)) return value.map(formatProposedValue).join('\n\n') || 'Pusta lista';
-  if (typeof value === 'object')
-    return (
-      Object.entries(value)
-        .map(
-          ([field, item]) => `${draftFieldLabels[field] ?? field} — ${formatProposedValue(item)}`,
-        )
-        .join('\n') || 'Brak wartości'
-    );
-  return String(value);
-}
 
 type ChatMessage =
   | { role: 'user'; text: string }
@@ -364,37 +324,6 @@ function renderChatMarkdown(text: string): string {
             </div>
             <app-creator-sources [draftId]="draft()!.id" [blocked]="busy()" />
             <div class="shrink-0 space-y-2 border-t border-base-300 bg-base-100 p-3">
-              @if (chatApproval()) {
-                <details class="text-sm">
-                  <summary class="cursor-pointer">Pola do zapisania</summary>
-                  <dl class="max-h-48 space-y-2 overflow-auto pt-2 [overflow-wrap:anywhere]">
-                    @for (field of chatApprovalFields(); track field.name) {
-                      <div>
-                        <dt class="font-semibold">{{ field.name }}</dt>
-                        <dd class="whitespace-pre-wrap">{{ field.value }}</dd>
-                      </div>
-                    }
-                  </dl>
-                </details>
-                <div class="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    class="btn btn-primary btn-sm"
-                    [disabled]="chatBlocked()"
-                    (click)="sendAi('approve')"
-                  >
-                    Zatwierdź
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn-outline btn-sm"
-                    [disabled]="chatBlocked()"
-                    (click)="sendAi('reject')"
-                  >
-                    Odrzuć
-                  </button>
-                </div>
-              }
               <label class="flex w-fit cursor-pointer items-center gap-2 text-sm">
                 <input
                   type="checkbox"
@@ -585,13 +514,6 @@ export class CreatorDraft {
     const pending = this.pendingChatMessage();
     return pending ? [...this.chatMessages(), pending] : this.chatMessages();
   });
-  readonly chatApproval = signal<ChatApproval | null>(null);
-  readonly chatApprovalFields = computed(() =>
-    Object.entries(this.chatApproval()?.patch ?? {}).map(([field, value]) => ({
-      name: draftFieldLabels[field] ?? field,
-      value: formatProposedValue(value),
-    })),
-  );
   readonly chatError = signal('');
   readonly chatProgress = signal('');
   readonly chatSources = signal<SourceEvent[]>([]);
@@ -668,7 +590,6 @@ export class CreatorDraft {
         this.streamedChatText();
         this.chatSources();
         this.chatError();
-        this.chatApproval();
         const element = this.chatScroll()?.nativeElement;
         return element && { element, bottom: element.scrollHeight };
       },
@@ -690,15 +611,13 @@ export class CreatorDraft {
     void this.sendAi();
   }
 
-  async sendAi(decision?: ChatDecision): Promise<void> {
-    const message = decision ? AI_APPROVAL_MESSAGES[decision] : this.chatInput().trim();
+  async sendAi(): Promise<void> {
+    const message = this.chatInput().trim();
     const draft = this.draft();
     if (!draft || !message || this.chatBlocked()) return;
 
     const webSearch = this.chatWebSearch();
     const conversationId = this.conversationId();
-    const approval = this.chatApproval();
-    if (decision && (!approval || !conversationId)) return;
     this.busy.set(true);
     this.chatError.set('');
     this.chatSources.set([]);
@@ -717,16 +636,14 @@ export class CreatorDraft {
       }
       started = true;
       this.pendingChatMessage.set({ role: 'user', text: message });
-      this.chatProgress.set(decision ? 'Przekazuję decyzję…' : 'Uruchamiam AI…');
+      this.chatProgress.set('Uruchamiam AI…');
       const result = await this.creator.chat(
-        decision && approval && conversationId
-          ? { id: draft.id, conversationId, proposalId: approval.proposalId, decision }
-          : {
-              id: draft.id,
-              message,
-              ...(conversationId ? { conversationId } : {}),
-              ...(webSearch ? { webSearch } : {}),
-            },
+        {
+          id: draft.id,
+          message,
+          ...(conversationId ? { conversationId } : {}),
+          ...(webSearch ? { webSearch } : {}),
+        },
         (event) => {
           if (event.type === 'progress') this.chatProgress.set(event.text);
           else if (event.type === 'text') this.streamedChatText.update((text) => text + event.text);
@@ -738,10 +655,6 @@ export class CreatorDraft {
         },
         controller.signal,
       );
-      if (result.savedDraft) {
-        this.applyAiDraft(result.savedDraft);
-        saved = true;
-      }
       this.conversationId.set(result.conversationId);
       this.pendingChatMessage.set(null);
       this.streamedChatText.set('');
@@ -760,13 +673,11 @@ export class CreatorDraft {
         },
       ]);
       this.chatSources.set([]);
-      if (!decision) this.chatInput.set('');
-      this.chatApproval.set(result.approval);
+      this.chatInput.set('');
       await this.refreshPlaceStatus();
     } catch {
       if (started && !controller.signal.aborted) {
         controller.abort();
-        this.chatApproval.set(null);
         this.chatError.set('AI nie ukończyło pracy. Pobieram ostatni zapis szkicu.');
         try {
           const saved = await this.creator.open(draft.id);
