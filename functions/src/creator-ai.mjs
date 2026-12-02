@@ -17,6 +17,7 @@ import {
   creatorConversationSources,
 } from './creator-ai-conversations.mjs';
 import { creatorAiSearch } from './creator-ai-search.mjs';
+import { attachmentSchema, creatorAiScanTools } from './creator-ai-scans.mjs';
 import { conversationPrompt, invalidToolJsonPrompt } from './creator-prompts/conversation.mjs';
 import { editDraftDescription } from './creator-prompts/editing.mjs';
 import { searchSystem } from './creator-prompts/search.mjs';
@@ -28,12 +29,7 @@ const MODEL = 'gemini-3.5-flash-lite';
 const sourceOutput = { jsonSchema: z.toJSONSchema(sourceAnalysisSchema, { target: 'draft-07' }) };
 class CreatorTurnError extends Error {}
 
-const editToolConfig = {
-  name: 'editDraft',
-  description: editDraftDescription,
-  // Genkit's tool validator uses Ajv with the draft-07 metaschema.
-  inputJsonSchema: z.toJSONSchema(draftDataSchema, { target: 'draft-07' }),
-};
+const scanEditSchema = draftDataSchema.extend({ attachMaterial: attachmentSchema.optional() });
 
 function isInvalidModelJson(error) {
   return error instanceof Error && error.message.includes('Model generated invalid JSON syntax');
@@ -58,7 +54,17 @@ export function createCreatorAi({
   modelPlugin = vertexAI,
 } = {}) {
   let runtime;
-  async function runTurn(db, input, send, connectionSignal, openSources, session, onChunk, turn) {
+  async function runTurn(
+    db,
+    input,
+    send,
+    connectionSignal,
+    openSources,
+    bucket,
+    session,
+    onChunk,
+    turn,
+  ) {
     const { id, message, webSearch } = input;
     const messages = session.getMessages();
     const draft = await readCreatorAiDraft(db, id);
@@ -89,26 +95,43 @@ export function createCreatorAi({
     let retriedInvalidJson = false;
     let modelStep = 0;
     let search;
+    let scans;
     const reply = (text) => ({
       text: text.trim() ? text : 'AI nie przygotowało odpowiedzi.',
       costUsd,
       costComplete,
       ...(search?.queries !== undefined ? { searchQueries: search.queries } : {}),
     });
-    const write = (patch) => {
+    const write = ({ attachMaterial, ...patch }) => {
       pendingWrites = pendingWrites.then(async () => {
         signal.throwIfAborted();
+        const generated = attachMaterial && scans?.generated.get(attachMaterial.materialId);
+        if (attachMaterial && (!generated || generated.state === 'unknown'))
+          return { ok: false, error: 'Wygenerowany materiał jest niedostępny w tej odpowiedzi.' };
         await send({ type: 'progress', text: 'Zapisuję zmiany w szkicu.' });
         let data;
         try {
-          data = await patchCreatorAiDraft(db, id, patch, draft.data, signal);
+          data = await patchCreatorAiDraft(
+            db,
+            id,
+            patch,
+            draft.data,
+            signal,
+            generated && { material: generated.material, mentionId: attachMaterial.mentionId },
+          );
         } catch (error) {
+          if (
+            generated?.state === 'pending' &&
+            !['failed-precondition', 'invalid-argument', 'not-found'].includes(error.code)
+          )
+            generated.state = 'unknown';
           if (error.code === 'failed-precondition') {
             throw new CreatorTurnError('Szkic się zmienił. Odśwież go i ponów polecenie.');
           }
           if (error.code !== 'invalid-argument') throw error;
           return { ok: false, error: 'Zmiana nie spełnia zasad zapisu szkicu lub materiału.' };
         }
+        if (generated) generated.state = 'attached';
         draft.data = data;
         await send({ type: 'saved', data });
         return { ok: true };
@@ -118,6 +141,19 @@ export function createCreatorAi({
     try {
       const sources = openSources?.(id);
       const { ai } = runtime;
+      scans =
+        sources &&
+        bucket &&
+        creatorAiScanTools({
+          ai,
+          sources,
+          bucket,
+          signal,
+          send,
+          accountUsage,
+          model: vertexAI.model(MODEL),
+        });
+      const editSchema = scans ? scanEditSchema : draftDataSchema;
       await send({ type: 'progress', text: 'Analizuję szkic i polecenie.' });
       const analyzePdf = (prompt) =>
         ai.generate({
@@ -181,7 +217,14 @@ export function createCreatorAi({
             config: { maxOutputTokens: 900, store: false, tools: [{ googleSearch: {} }] },
           }),
       });
-      const editDraft = ai.dynamicTool(editToolConfig, write);
+      const editDraft = ai.dynamicTool(
+        {
+          name: 'editDraft',
+          description: editDraftDescription,
+          inputJsonSchema: z.toJSONSchema(editSchema, { target: 'draft-07' }),
+        },
+        write,
+      );
 
       // Runs before Genkit dispatches tools, once for each logical model step.
       const trackModelStep = async (modelRequest, options, next) => {
@@ -227,8 +270,8 @@ export function createCreatorAi({
         model: trackModelStep,
         tool: (part, options, next) => {
           const { name, ref, input } = part.toolRequest;
-          if (name !== editToolConfig.name) return next(part, options);
-          const parsed = draftDataSchema.safeParse(input);
+          if (name !== 'editDraft') return next(part, options);
+          const parsed = editSchema.safeParse(input);
           if (!parsed.success || !Object.keys(parsed.data).length) {
             return {
               toolResponse: {
@@ -246,11 +289,12 @@ export function createCreatorAi({
       }));
       const generated = ai.generateStream({
         model: vertexAI.model(MODEL),
-        system: conversationPrompt(draft.data, isEmptyNewDraft),
+        system: conversationPrompt(draft.data, isEmptyNewDraft, Boolean(scans)),
         messages,
         tools: [
           editDraft,
           ...sourceTools,
+          ...(scans?.tools ?? []),
           ...(linkReader ? [linkReader.tool] : []),
           ...(search ? [search.tool] : []),
         ],
@@ -280,10 +324,15 @@ export function createCreatorAi({
         invalidModelJson: isInvalidModelJson(error),
       });
       throw new HttpsError('unavailable', 'AI nie ukończyło pracy. Sprawdź aktualny szkic.');
+    } finally {
+      if (scans) {
+        await pendingWrites.catch(() => {});
+        await scans.cleanup();
+      }
     }
   }
 
-  return async (db, request, send, connectionSignal, openSources) => {
+  return async (db, request, send, connectionSignal, openSources, bucket) => {
     checkAccess(request);
     const parsed = aiChatRequestSchema.safeParse(request.data);
     if (!parsed.success) throw new HttpsError('invalid-argument', 'Nieprawidłowe polecenie AI.');
@@ -313,7 +362,7 @@ export function createCreatorAi({
       signal,
       send,
       run: (session, onChunk, turn) =>
-        runTurn(db, parsed.data, send, signal, openSources, session, onChunk, turn),
+        runTurn(db, parsed.data, send, signal, openSources, bucket, session, onChunk, turn),
     });
     return aiChatReplySchema.parse(result);
   };

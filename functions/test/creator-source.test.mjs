@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { genkit } from 'genkit/beta';
 import { disableGenkitOTelInitialization } from 'genkit/tracing';
+import sharp from 'sharp';
 import { creatorAiSourceTools } from '../src/creator-ai-sources.mjs';
-import { inspectSourcePdf } from '../src/creator-source-pdf.mjs';
+import { inspectSourcePdf, renderSourcePdfPage } from '../src/creator-source-pdf.mjs';
 import { aiChatEventSchema } from '../src/contracts/creator-ai.mjs';
 import { sourcePdf } from './fixtures/source-pdf.mjs';
 
@@ -13,6 +14,28 @@ disableGenkitOTelInitialization();
 test('PDF inspection checks the page count and rejects invalid uploads', async () => {
   assert.deepEqual(await inspectSourcePdf(sourcePdf()), { pages: 2 });
   await assert.rejects(inspectSourcePdf(Buffer.from('%PDF-1.4\nbroken')));
+});
+
+test('PDF rendering selects the requested page and respects its visible area and rotation', async () => {
+  const pdf = sourcePdf('First page', '/CropBox [0 0 200 150] /Rotate 90');
+  const first = await sharp(await renderSourcePdfPage(pdf, 1)).metadata();
+  const second = sharp(await renderSourcePdfPage(pdf, 2));
+  const { data, info } = await second.removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  assert.deepEqual([first.format, first.width, first.height], ['png', 1200, 1200]);
+  assert.deepEqual([info.width, info.height], [600, 800]);
+  const pixel = (x, y) => data[(y * info.width + x) * info.channels];
+  assert.equal(pixel(200, 200), 0);
+  assert.equal(pixel(25, 25), 255);
+  await assert.rejects(renderSourcePdfPage(pdf, 3), /PDF processing failed/);
+});
+
+test('PDF rendering rejects invalid pages and respects cancellation', async () => {
+  const pdf = sourcePdf();
+  await assert.rejects(renderSourcePdfPage(pdf, 0), /Invalid PDF page/);
+  const controller = new AbortController();
+  const rendering = renderSourcePdfPage(pdf, 2, controller.signal);
+  controller.abort();
+  await assert.rejects(rendering, { name: 'AbortError' });
 });
 
 test('source reading sends the original before the question and reports cache usage for each call', async () => {

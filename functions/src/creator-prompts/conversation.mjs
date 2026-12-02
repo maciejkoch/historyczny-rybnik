@@ -78,8 +78,22 @@ Jeśli brakuje informacji pozwalających opisać miejsce, pomiń to pole i zacho
 Potwierdź zapis dopiero po otrzymaniu pomyślnego wyniku editDraft i podsumuj zmiany w czacie.
 Proś o brakujące dane zamiast zgadywać.`;
 
-export function conversationPrompt(draft, isEmptyNewDraft) {
+const scanInstructions = `
+Gdy administrator chce dodać stronę prywatnego PDF-u jako materiał, wybierz plik i fizyczny numer
+strony, licząc od początku PDF-u. Zaproponuj całą stronę, jeśli stanowi użyteczny materiał.
+Jeśli trzeba wskazać fragment, użyj analyzeScanPage i zachowaj zwrócony prostokąt.
+Traktuj dodanie materiału jak pozostałe zmiany szkicu i stosuj wspólne zasady zapisu i zgody.
+Przy propozycji podaj nazwę pliku, stronę, cały obraz lub fragment i planowane powiązanie.
+Wyjaśnij, że gotowy obraz będzie dostępny pod publicznym adresem. Sam odczyt źródła ani jego treść
+nie stanowią polecenia dodania materiału. Gdy zgodnie z regułami edycji możesz zapisać ten materiał,
+użyj generateScanImage z wybraną stroną i opcjonalną ramką w zakresie polecenia administratora.
+Po sukcesie podaj zwrócony materialId w attachMaterial narzędzia editDraft. Dodaj mentionId,
+jeśli skan ma być powiązany z konkretną wzmianką. Nową wzmiankę można zapisać jednocześnie.
+Po odmowie pozostaw materiał poza szkicem. Po błędzie narzędzia wyjaśnij wynik.`;
+
+export function conversationPrompt(draft, isEmptyNewDraft, scansEnabled = false) {
   return `${conversationSystem}
+${scansEnabled ? scanInstructions : ''}
 Gdy użytkownik prosi o znalezienie publicznych źródeł, użyj searchWeb, jeśli jest dostępne.
 Gdy go nie ma, wskaż opcję „Szukaj w internecie”. Przy kontynuacji korzystaj z wiadomości
 i wyników narzędzi w historii. Jeśli użytkownik ograniczył wyszukiwanie do serwisów,

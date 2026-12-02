@@ -4,16 +4,27 @@ Plan implementacji na bazie `codex/creator` po PR #45. Agent wybiera z PDF-u ca�
 
 Pierwsza wersja korzysta z PDF-ów dodanych do prywatnych źródeł bieżącego miejsca. Publiczny PDF znaleziony w rozmowie można pobrać i dodać jako plik źródłowy.
 
+## Odpowiedzialność agenta i kodu
+
+| Etap | Agent / LLM | Kod aplikacji |
+| --- | --- | --- |
+| Źródło i strona | Wybiera PDF i stronę odpowiednią do polecenia. | Udostępnia źródła bieżącego szkicu i sprawdza numer strony. |
+| Ramka | Decyduje, czy zaznaczyć fragment. Jeśli tak, wskazuje współrzędne na obrazie strony. | Przygotowuje obraz do analizy i sprawdza geometrię ramki. |
+| Zgoda | Stosuje wspólne zasady edycji szkicu. Gdy potrzebuje zgody, interpretuje odpowiedź administratora w rozmowie. | Sprawdza uprawnienia administratora do operacji na szkicu. |
+| Generowanie | Gdy materiał jest objęty zapisem szkicu, wywołuje `generateScanImage` z numerem strony i opcjonalną ramką. | Renderuje stronę, rysuje podaną ramkę, zapisuje obraz i miniaturę w Storage oraz zwraca `materialId`. |
+| Dołączenie | Przekazuje `materialId` i opcjonalny `mentionId` do `editDraft`. | Sprawdza powiązanie materiału z bieżącym szkicem i turą. Dodaje materiał do galerii i wiąże go z wybraną wzmianką w jednej transakcji. |
+| Wynik | Po potwierdzeniu zgłasza, co dodał, albo opisuje błąd. | Aktualizuje kartę szkicu po zapisie i sprząta pliki niedołączone w zakończonej operacji. |
+
 ## Decyzja agenta i zgoda
 
 1. Agent wybiera PDF przez `listSources` i ustala fizyczny numer strony przez `analyzeSource`, korzystając także z wyników wcześniejszego odczytu. Jeżeli administrator wskazał stronę, agent może użyć wskazanego numeru. Numeracja zaczyna się od `1` na początku pliku. Gdy analiza całego PDF-u przekracza istniejący limit i numeru nie udało się ustalić, agent prosi o numer strony lub krótszy PDF.
-2. Jeśli cała strona nadaje się na materiał, agent wyjaśnia w rozmowie, że doda całą stronę. Jeśli istotny jest konkretny fragment, agent używa trybu analizy pojedynczej strony w `analyzeSource`, aby uzyskać współrzędne ramki. W propozycji podaje źródło, stronę i fragment oraz informuje, czy powiąże materiał ze wzmianką.
-3. Agent uzyskuje zgodę na dodanie materiału w rozmowie. Propozycja wskazuje, że gotowy obraz będzie dostępny pod publicznym adresem od przesłania do Storage, jak przy ręcznym dodawaniu materiału. Odmowa lub częściowa zgoda pomijająca materiał kończy przepływ przed wygenerowaniem plików. Przy innych zmianach szkicu obowiązują dotychczasowe zasady fazy 6.
-4. Po zgodzie agent wywołuje `generateScanImage` z numerem strony i opcjonalną ramką. Dopiero gdy narzędzie zwróci `materialId`, agent przekazuje go w tej samej turze do `editDraft`, razem z opcjonalnym identyfikatorem wzmianki.
+2. Agent ustala, czy materiałem będzie cała strona. Jeśli istotny jest konkretny fragment, agent używa `analyzeScanPage`, aby uzyskać współrzędne ramki. W propozycji podaje źródło, stronę i fragment oraz informuje, czy powiąże materiał ze wzmianką.
+3. Agent stosuje zasady zapisu z fazy 6. Przy pustym nowym szkicu może wykonać zleconą edycję od razu. Przy uzupełnionym szkicu opisuje zakres zmian, w tym materiał, i interpretuje odpowiedź administratora w rozmowie. W propozycji wskazuje, że obraz będzie dostępny pod publicznym adresem od przesłania do Storage. Przy odmowie lub zgodzie na zakres bez materiału agent pomija generowanie.
+4. Gdy materiał jest objęty zapisem, agent wywołuje `generateScanImage` z numerem strony i opcjonalną ramką. Gdy narzędzie zwróci `materialId`, agent przekazuje go w tej samej turze do `editDraft`, razem z opcjonalnym identyfikatorem wzmianki.
 
 ## Analiza strony i generowanie obrazu
 
-- Tryb pojedynczej strony w `analyzeSource` przekazuje Gemini obraz całej strony oraz krótki opis lub cytat szukanego fragmentu. Model zwraca prostokąt `{ left, top, right, bottom }` lub zgłasza brak albo niejednoznaczność fragmentu. Współrzędne są całkowite od `0` do `1000`, liczone od lewego górnego rogu obrazu już po obrocie. Obraz wejściowy dla Gemini można proporcjonalnie zmniejszyć z zachowaniem całej strony. Wynik analizy jest dostępny w istniejącej historii rozmowy.
+- `analyzeScanPage` przekazuje Gemini obraz całej strony oraz krótki opis lub cytat szukanego fragmentu. Model zwraca prostokąt `{ left, top, right, bottom }` lub zgłasza brak albo niejednoznaczność fragmentu. Współrzędne są całkowite od `0` do `1000`, liczone od lewego górnego rogu obrazu już po obrocie. Obraz wejściowy dla Gemini można proporcjonalnie zmniejszyć z zachowaniem całej strony. Wynik analizy jest dostępny w istniejącej historii rozmowy.
 - `generateScanImage({ sourceId, page, box? })` renderuje całą wskazaną stronę. Jeśli przekazano `box`, backend waliduje zakres i kolejność współrzędnych oraz minimalny rozmiar prostokąta w pikselach, po czym Sharp rysuje ramkę. Przy krawędzi obrys rysujemy wewnątrz strony. Narzędzie przygotowuje pełny WebP do 8 MiB i miniaturę, korzystając ze wspólnej logiki ręcznego uploadu.
 - Narzędzie samo nadaje `materialId` i zapisuje oba pliki pod docelowymi ścieżkami materiału w Storage z warunkiem generacji. Zwraca `materialId` po udanym zapisie obu plików. Backend rejestruje w bieżącej turze zweryfikowane metadane materiału, w tym wymiary, sumy, ścieżki, generacje obiektów i pochodzenie. Narzędzie kończy pracę po zapisaniu plików i pozostawia powiązanie ze szkicem do `editDraft`.
 - Analiza i generowanie używają tego samego renderera PDF.js z uwzględnieniem widocznego obszaru i obrotu strony. Przed pobraniem backend sprawdza typ źródła, numer strony, rozmiar i budżet tury. Odczyt przez `openCreatorSources` weryfikuje plik w kontekście bieżącego szkicu. Worker oparty na `creator-source-pdf.mjs` zachowuje ograniczenia parsowania z fazy 7 i nie pobiera zasobów wskazanych przez PDF. Na początku sprawdzamy renderowanie PDF-u tekstowego i skanu na Node 22 na macOS i Linuksie oraz zgodność ewentualnej zależności Canvas z runtime Functions.
