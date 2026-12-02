@@ -52,6 +52,8 @@ Agent dobiera potrzebne źródło i zleca Gemini analizę całego wybranego PDF-
 
 Agent wybiera stronę i fragment, a kod przygotowuje pełny skan z ramką i miniaturę. Podgląd skanu, powiązanie materiału ze wzmianką oraz sprzątanie porzuconych materiałów tymczasowych. Agent stosuje zasady zgody na zmiany szkicu z zadania 6.
 
+[Plan techniczny fazy 8](plan-fazy-8.md) określa kontrakt narzędzia, zapis materiału i kryteria odbioru.
+
 **Odbiór:** dla wielostronicowego PDF-u administrator prosi o fragment strony i widzi skan z ramką oraz jego powiązanie ze wzmianką w podglądzie szkicu.
 
 ## 9. Wspólne wskazówki dla AI
