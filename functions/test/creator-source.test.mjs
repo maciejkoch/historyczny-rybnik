@@ -50,7 +50,7 @@ test('source reading sends the original before the question and reports cache us
     draftId: 'test-draft',
     sources: {
       list: async () => [metadata],
-      read: async (sourceId, limit) => {
+      read: async ({ sourceId }, limit) => {
         assert.equal(sourceId, id);
         assert.equal(limit(metadata), undefined);
         downloads++;
@@ -74,7 +74,7 @@ test('source reading sends the original before the question and reports cache us
       };
     },
   });
-  assert.deepEqual(analyze.__action.inputJsonSchema.required, ['sourceId', 'question']);
+  assert.deepEqual(analyze.__action.inputJsonSchema.required, ['question']);
   assert.deepEqual((await list({})).sources, [metadata]);
   assert.equal(downloads, 0);
   const first = await analyze({ sourceId: id, question: 'Co widać?' });
@@ -107,7 +107,7 @@ test('source reading enforces attachment and turn budgets before downloading med
     ai: genkit({}),
     draftId: 'test-draft',
     sources: {
-      read: async (sourceId, limit) => {
+      read: async ({ sourceId }, limit) => {
         if (sourceId !== metadata.id) throw Object.assign(new Error(), { code: 'not-found' });
         const reason = limit(metadata);
         if (reason) throw Object.assign(new Error(reason), { code: 'resource-exhausted' });

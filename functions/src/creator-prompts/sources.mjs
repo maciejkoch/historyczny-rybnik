@@ -24,7 +24,7 @@ Pytanie o treść: ${question}`;
 export const listSourcesDescription = 'Sprawdź prywatne źródła bieżącego miejsca.';
 
 export function analyzeSourceDescription(maxPages) {
-  return `Odczytaj cały wybrany PDF do ${maxPages} stron albo obraz. Zadaj pytanie, aby uzyskać istotne fragmenty, numery stron albo informację o problemach z odczytem.`;
+  return `Odczytaj PDF do ${maxPages} stron albo obraz. Podaj sourceId załącznika lub url publicznego PDF-u z rozmowy. Zadaj pytanie, aby uzyskać istotne fragmenty, numery stron albo informację o problemach z odczytem.`;
 }
 
 export const readSourceLinkDescription =

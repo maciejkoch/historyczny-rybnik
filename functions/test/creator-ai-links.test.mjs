@@ -73,6 +73,21 @@ test('URL Context reports token usage and requires a successful retrieval of the
   assert.equal(links.events.at(-1).usage.costUsd, 0.001);
 });
 
+test('URL Context resolves a single conversation link and checks conflicting selectors', async () => {
+  const calls = [];
+  const links = reader({
+    links: [pageUrl],
+    analyzeUrl: async (url) => {
+      calls.push(url);
+    },
+  });
+  await links.tool({ question: 'Co mówi strona?' });
+  await links.tool({ url: pageUrl, link: 1, question: 'Co mówi strona?' });
+  const conflict = await links.tool({ url: recordUrl, link: 1, question: 'Co mówi strona?' });
+  assert.match(conflict.error, /różne źródła/u);
+  assert.deepEqual(calls, [pageUrl, pageUrl]);
+});
+
 test('URL Context reads catalog records and PDFs and uses page numbers when provided', async () => {
   const requests = [];
   const pdfFindings = [

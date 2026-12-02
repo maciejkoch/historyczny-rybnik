@@ -45,6 +45,9 @@ const options = { projectId, databaseId: 'places-dev' };
 let storageAuthClient;
 let metricsCredentials;
 const metrics = process.argv.includes('--genkit-metrics');
+const sourceModel = process.argv
+  .find((arg) => arg.startsWith('--source-model='))
+  ?.slice('--source-model='.length);
 if (process.argv.includes('--firebase-cli')) {
   const requireRoot = createRequire(new URL('../../package.json', import.meta.url));
   const { getGlobalDefaultAccount } = requireRoot('firebase-tools/lib/auth');
@@ -99,6 +102,7 @@ if (metrics) {
 }
 const runAi = createCreatorAi({
   metrics,
+  sourceModel,
   authClient: storageAuthClient,
   checkAccess: requireCreatorIdentity,
 });
@@ -194,6 +198,7 @@ app.use((error, _req, res, next) => {
 app.listen(5002, '127.0.0.1', () =>
   console.log(
     'Local creator API: 127.0.0.1:5002; database: places-dev' +
+      (sourceModel ? `; source model: ${sourceModel}` : '') +
       (metrics ? '; Genkit metrics export enabled' : ''),
   ),
 );

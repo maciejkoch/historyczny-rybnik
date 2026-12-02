@@ -7,8 +7,19 @@ const MAX_FILE_PAGES = 30;
 const MAX_TURN_PAGES = 60;
 const MAX_TURN_READS = 4;
 const listInput = z.strictObject({});
+export const sourceReference = {
+  sourceId: sourceIdSchema
+    .optional()
+    .describe('Identyfikator prywatnego źródła. Podaj sourceId albo url.'),
+  url: z
+    .string()
+    .min(1)
+    .max(2000)
+    .optional()
+    .describe('Bezpośredni publiczny URL PDF-u z rozmowy.'),
+};
 const analysisInput = z.strictObject({
-  sourceId: sourceIdSchema,
+  ...sourceReference,
   question: z.string().trim().min(1).max(800),
 });
 
@@ -57,14 +68,14 @@ export function creatorAiSourceTools({
     return { ok: false, error: text };
   }
 
-  async function analyzeSource({ sourceId, question }) {
+  async function analyzeSource({ question, ...reference }) {
     if (reads >= MAX_TURN_READS)
       return readFailure('Osiągnięto limit odczytów źródeł w tej odpowiedzi.');
     reads++;
 
     let source;
     try {
-      source = await sources.read(sourceId, (metadata) => {
+      source = await sources.read(reference, (metadata) => {
         if (metadata.pages > MAX_FILE_PAGES)
           return `PDF ma ${metadata.pages} stron. Limit jednego odczytu to ${MAX_FILE_PAGES} stron.`;
         const count = metadata.pages ?? 1;
@@ -76,11 +87,28 @@ export function creatorAiSourceTools({
       signal.throwIfAborted();
       if (error.code === 'not-found')
         return readFailure('Źródło jest niedostępne dla tego miejsca.');
-      if (error.code === 'resource-exhausted') return readFailure(error.message);
-      return readFailure('Nie udało się pobrać źródła do analizy.');
+      if (
+        error.code === 'resource-exhausted' ||
+        (reference.url && error.code === 'invalid-argument')
+      )
+        return readFailure(error.message);
+      console.warn('Creator AI source read failed', {
+        draftId,
+        sourceKind: reference.url ? 'url' : 'attachment',
+        code:
+          typeof error.code === 'number' ||
+          (typeof error.code === 'string' && /^[A-Z0-9_-]{1,32}$/iu.test(error.code))
+            ? error.code
+            : undefined,
+      });
+      return readFailure(
+        reference.url
+          ? 'Nie udało się pobrać PDF-u z podanego linku.'
+          : 'Nie udało się odczytać załącznika z pamięci plików.',
+      );
     }
 
-    const { metadata, bytes } = source;
+    const { metadata, bytes, url } = source;
     const label = `„${metadata.name}”${metadata.pages ? ` (${metadata.pages} str.)` : ''}`;
     await send({ type: 'progress', text: `Analizuję źródło ${label}.` });
     signal.throwIfAborted();
@@ -136,7 +164,9 @@ export function creatorAiSourceTools({
       ...usage,
     });
     await send({ type: 'source', text: result, usage });
-    return findings ? { ok: true, source: metadata.name, findings } : { ok: false, error: result };
+    return findings
+      ? { ok: true, source: metadata.name, ...(url && { url }), findings }
+      : { ok: false, error: result };
   }
 
   return [

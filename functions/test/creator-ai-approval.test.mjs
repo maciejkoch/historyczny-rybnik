@@ -3,11 +3,23 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { Timestamp } from 'firebase-admin/firestore';
 import { genkitPlugin } from 'genkit/plugin';
-import { createCreatorAi } from '../src/creator-ai.mjs';
+import { createCreatorAi, estimateModelCost } from '../src/creator-ai.mjs';
 import { sourcePdf } from './fixtures/source-pdf.mjs';
 
 const draft = { name: 'Miejsce', description: 'Dotychczasowy opis' };
 const patch = { description: 'Proponowany opis', historicalAddress: 'Rynek' };
+
+test('source analysis can use Flash pricing while chat keeps Flash-Lite pricing', () => {
+  const usage = {
+    inputTokens: 1000,
+    cachedContentTokens: 200,
+    outputTokens: 50,
+    thoughtsTokens: 25,
+  };
+  assert.equal(estimateModelCost(usage), 0.0004335);
+  assert.equal(estimateModelCost(usage, 'gemini-3.5-flash'), 0.001905);
+  assert.throws(() => createCreatorAi({ sourceModel: 'unsupported' }), /Unsupported/);
+});
 
 function setup(initial, existingPlace = false, scan) {
   const modelInputs = [];
@@ -26,9 +38,15 @@ function setup(initial, existingPlace = false, scan) {
         const edit = (input) => tool('editDraft', input);
 
         if (scan) {
+          if (prompt.includes('Ustaw wholePageAboutPlace'))
+            return text(JSON.stringify({ box: scan.box, wholePageAboutPlace: false }));
+          if (prompt.includes('Ustaw matches'))
+            return text(JSON.stringify({ matches: true, evidence: 'Czarny prostokąt' }));
           if (latest.role === 'tool') {
             const result = latest.content[0].toolResponse;
             assert.equal(result.output.ok, true, result.output.error);
+            if (result.name === 'analyzeScanPage')
+              return tool('generateScanImage', { analysisId: result.output.analysisId });
             if (result.name === 'generateScanImage')
               return edit({
                 attachMaterial: { materialId: result.output.materialId, mentionId: 'wzmianka' },
@@ -36,8 +54,12 @@ function setup(initial, existingPlace = false, scan) {
               });
             return text('Zapisano materiał.');
           }
-          if (latest.content[0].text === 'Możesz już dodać materiał ze strony drugiej.')
-            return tool('generateScanImage', scan);
+          if (latest.content[0].text === 'Możesz już dodać materiał ze strony drugiej.') {
+            const { box, ...page } = scan;
+            return box
+              ? tool('analyzeScanPage', { ...page, fragment: 'Czarny prostokąt' })
+              : tool('generateScanImage', page);
+          }
           return text('Czy dodać stronę 2 do wzmianki?');
         }
 
@@ -189,7 +211,11 @@ test('decisions are ordinary chat messages and the authenticated API rejects leg
 
 test('ordinary conversational approval adds a generated scan and its mention in one draft write', async () => {
   for (const box of [undefined, { left: 100, top: 100, right: 700, bottom: 700 }]) {
-    const scan = { sourceId: randomUUID(), page: 2, ...(box && { box }) };
+    const scan = {
+      sourceId: randomUUID(),
+      page: 2,
+      ...(box ? { box } : { presentation: 'full-page' }),
+    };
     const { send, files, writes, events } = setup(draft, false, scan);
     const { conversationId } = await send({ message: 'Dodaj stronę 2 do wzmianki.' });
     assert.equal(files.size, 0);
