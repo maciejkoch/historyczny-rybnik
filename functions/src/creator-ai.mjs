@@ -18,6 +18,7 @@ import {
 } from './creator-ai-conversations.mjs';
 import { creatorAiSearch } from './creator-ai-search.mjs';
 import { attachmentSchema, creatorAiScanTools } from './creator-ai-scans.mjs';
+import { creatorTurnSources } from './creator-public-pdf.mjs';
 import { conversationPrompt, invalidToolJsonPrompt } from './creator-prompts/conversation.mjs';
 import { editDraftDescription } from './creator-prompts/editing.mjs';
 import { searchSystem } from './creator-prompts/search.mjs';
@@ -139,7 +140,8 @@ export function createCreatorAi({
       return pendingWrites;
     };
     try {
-      const sources = openSources?.(id);
+      const attachments = openSources?.(id);
+      const sources = attachments && creatorTurnSources({ attachments, links, signal });
       const { ai } = runtime;
       scans =
         sources &&
@@ -152,7 +154,6 @@ export function createCreatorAi({
           send,
           accountUsage,
           model: vertexAI.model(MODEL),
-          links,
         });
       const editSchema = scans ? scanEditSchema : draftDataSchema;
       await send({ type: 'progress', text: 'Analizuję szkic i polecenie.' });

@@ -4,8 +4,8 @@ import { SOURCE_MAX_PDF_BYTES, SOURCE_MAX_PAGES } from './contracts/creator-sour
 const renderConcurrency = 2;
 let activeRenders = 0;
 
-export function inspectSourcePdf(bytes) {
-  return runPdfWorker(bytes);
+export function inspectSourcePdf(bytes, signal) {
+  return runPdfWorker(bytes, undefined, signal);
 }
 
 export async function renderSourcePdfPage(bytes, page, signal) {

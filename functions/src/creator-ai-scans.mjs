@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { z } from 'zod';
-import { SOURCE_MAX_PAGES, sourceIdSchema } from './contracts/creator-source.mjs';
-import { publicSourceUrl } from './creator-ai-links.mjs';
+import { SOURCE_MAX_PAGES } from './contracts/creator-source.mjs';
+import { sourceReference } from './creator-ai-sources.mjs';
 import { creatorMaterialFiles, encodeCreatorMaterial } from './creator-material.mjs';
-import { downloadPublicPdf, PublicPdfError } from './creator-public-pdf.mjs';
+import { PublicPdfError } from './creator-public-pdf.mjs';
 import { renderSourcePdfPage } from './creator-source-pdf.mjs';
 
 const coordinate = z.int().min(0).max(1000);
@@ -15,15 +15,7 @@ const boxSchema = z.strictObject({
   bottom: coordinate,
 });
 const pageSchema = z.strictObject({
-  sourceId: sourceIdSchema
-    .optional()
-    .describe('Identyfikator prywatnego źródła. Podaj sourceId albo url.'),
-  url: z
-    .string()
-    .min(1)
-    .max(2000)
-    .optional()
-    .describe('Bezpośredni publiczny URL PDF-u z rozmowy.'),
+  ...sourceReference,
   page: z.int().min(1).max(SOURCE_MAX_PAGES),
 });
 const scanSchema = pageSchema.extend({ box: boxSchema.optional() });
@@ -55,19 +47,8 @@ function renderedBox({ left: x, top: y, width: w, height: h }, { width, height }
   );
 }
 
-export function creatorAiScanTools({
-  ai,
-  sources,
-  bucket,
-  signal,
-  send,
-  accountUsage,
-  model,
-  links = [],
-  readPublicPdf = downloadPublicPdf,
-}) {
+export function creatorAiScanTools({ ai, sources, bucket, signal, send, accountUsage, model }) {
   const generated = new Map();
-  let publicDocument;
   let generating = false;
   let rasterizations = 0;
   let queue = Promise.resolve();
@@ -102,26 +83,20 @@ export function creatorAiScanTools({
   }
 
   async function render({ sourceId, url, page }) {
-    if (Boolean(sourceId) === Boolean(url)) throw new PublicPdfError('Podaj jedno źródło PDF-u.');
-    const address = url && publicSourceUrl(url);
-    if (url && (!address || !links.includes(address)))
-      throw new PublicPdfError('Wybierz publiczny URL PDF-u dostępny w tej rozmowie.');
-    if (address && publicDocument && publicDocument.address !== address)
-      throw new PublicPdfError('W jednej odpowiedzi można pobrać jeden publiczny PDF.');
     if (rasterizations >= 2)
       throw new PublicPdfError('Osiągnięto limit renderowania stron w tej odpowiedzi.');
     rasterizations++;
-    if (address) {
-      publicDocument ??= { address, bytes: readPublicPdf(address, signal) };
-      const image = await renderSourcePdfPage(await publicDocument.bytes, page, signal);
-      const source = new URL(address);
-      const name = source.hostname;
-      source.hash = `page=${page}`;
-      return { image, name, sourceUrl: source.href.length <= 2000 ? source.href : address };
-    }
-    const { metadata, bytes } = await sources.read(sourceId, (entry) => pageError(entry, page));
+    const {
+      metadata,
+      bytes,
+      url: address,
+    } = await sources.read({ sourceId, url }, (entry) => pageError(entry, page));
     const image = await renderSourcePdfPage(bytes, page, signal);
-    return { image, name: metadata.name };
+    const name = metadata.name;
+    if (!address) return { image, name };
+    const source = new URL(address);
+    source.hash = `page=${page}`;
+    return { image, name, sourceUrl: source.href.length <= 2000 ? source.href : address };
   }
 
   async function discard(files) {

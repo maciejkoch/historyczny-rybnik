@@ -4,8 +4,9 @@ import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import sharp from 'sharp';
 import { creatorAiScanTools } from '../src/creator-ai-scans.mjs';
+import { creatorAiSourceTools } from '../src/creator-ai-sources.mjs';
 import { SOURCE_MAX_PDF_BYTES } from '../src/contracts/creator-source.mjs';
-import { downloadPublicPdf } from '../src/creator-public-pdf.mjs';
+import { creatorTurnSources, downloadPublicPdf } from '../src/creator-public-pdf.mjs';
 import { sourcePdf } from './fixtures/source-pdf.mjs';
 
 const url = 'https://archives.example.org/files/document';
@@ -101,19 +102,50 @@ test('the PDF downloader validates PDF bytes and the streamed size independently
   }
 });
 
-test('analyze and generate reuse an allowed PDF and store an actual crop with a page citation', async () => {
+test('full analysis, region analysis and crop share the original public PDF with a page citation', async () => {
   const box = { left: 100, top: 200, right: 550, bottom: 700 };
   const files = new Map();
   let downloads = 0;
+  const turnSignal = signal();
+  const sources = creatorTurnSources({
+    attachments: {},
+    links: [url],
+    signal: turnSignal,
+    download: async () => {
+      downloads++;
+      return sourcePdf();
+    },
+  });
+  const dynamicTool = ({ name }, invoke) => ({ name, invoke });
+  const [, analyzeSource] = creatorAiSourceTools({
+    ai: { dynamicTool },
+    draftId: 'url-pdf-test',
+    sources,
+    signal: turnSignal,
+    send: () => {},
+    accountUsage: () => null,
+    analyze: async ([{ media }]) => {
+      assert.equal(media.contentType, 'application/pdf');
+      assert.deepEqual(Buffer.from(media.url.split(',')[1], 'base64'), sourcePdf());
+      return {
+        output: {
+          findings: [
+            { page: 2, status: 'found', detail: 'Prostokąt' },
+            { page: 3, status: 'found', detail: 'Nieistniejąca strona' },
+          ],
+        },
+      };
+    },
+  });
   const scans = creatorAiScanTools({
     ai: {
-      dynamicTool: ({ name }, invoke) => ({ name, invoke }),
+      dynamicTool,
       generate: async ({ prompt }) => {
         assert.match(prompt[0].media.url, /^data:image\/jpeg;base64,/u);
         return { output: { box } };
       },
     },
-    sources: {},
+    sources,
     bucket: {
       file: (path) => ({
         save: async (bytes) => files.set(path, bytes),
@@ -121,23 +153,28 @@ test('analyze and generate reuse an allowed PDF and store an actual crop with a 
         delete: async () => files.delete(path),
       }),
     },
-    links: [url],
-    readPublicPdf: async () => {
-      downloads++;
-      return sourcePdf();
-    },
-    signal: signal(),
+    signal: turnSignal,
     send: () => {},
     accountUsage: () => {},
   });
   const [analyze, generate] = scans.tools;
-  const page = { url, page: 2 };
   assert.equal(
-    (await analyze.invoke({ ...page, url: 'https://other.example.org/file', fragment: 'tekst' }))
-      .ok,
+    (
+      await analyzeSource.invoke({
+        url: 'https://other.example.org/file',
+        question: 'Gdzie jest prostokąt?',
+      })
+    ).ok,
     false,
   );
   assert.equal(downloads, 0);
+  const full = await analyzeSource.invoke({ url, question: 'Gdzie jest prostokąt?' });
+  assert.equal(full.url, url);
+  assert.deepEqual(
+    full.findings.map(({ page }) => page),
+    [2],
+  );
+  const page = { url, page: full.findings[0].page };
   assert.deepEqual(await analyze.invoke({ ...page, fragment: 'tekst' }), { ok: true, box });
   const result = await generate.invoke({ ...page, box });
   assert.equal(result.ok, true, result.error);

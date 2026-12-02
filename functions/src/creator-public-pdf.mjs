@@ -3,6 +3,7 @@ import { get } from 'node:https';
 import { BlockList } from 'node:net';
 import { SOURCE_MAX_PDF_BYTES } from './contracts/creator-source.mjs';
 import { publicSourceUrl } from './creator-ai-links.mjs';
+import { inspectSourcePdf } from './creator-source-pdf.mjs';
 
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 const denied = new BlockList();
@@ -34,7 +35,9 @@ for (const [address, bits] of [
 ])
   denied.addSubnet(address, bits, 'ipv6');
 
-export class PublicPdfError extends Error {}
+export class PublicPdfError extends Error {
+  code = 'invalid-argument';
+}
 
 function isPublic({ address, family }) {
   if (family === 4) return !denied.check(address, 'ipv4');
@@ -119,4 +122,37 @@ export async function downloadPublicPdf(address, signal, { resolve = lookup, req
     }
   }
   throw new PublicPdfError('Adres PDF-u przekierowuje zbyt wiele razy.');
+}
+
+export function creatorTurnSources({ attachments, links, signal, download = downloadPublicPdf }) {
+  let document;
+  async function load(url) {
+    const bytes = await download(url, signal);
+    const { pages } = await inspectSourcePdf(bytes, signal);
+    return {
+      bytes,
+      url,
+      metadata: { name: new URL(url).hostname, mimeType: 'application/pdf', pages },
+    };
+  }
+
+  return {
+    list: () => attachments.list(),
+    async read({ sourceId, url }, check) {
+      if (Boolean(sourceId) === Boolean(url))
+        throw new PublicPdfError('Podaj jedno źródło dokumentu.');
+      if (sourceId) return attachments.read(sourceId, check);
+
+      const address = publicSourceUrl(url);
+      if (!address || !links.includes(address))
+        throw new PublicPdfError('Wybierz publiczny URL PDF-u dostępny w tej rozmowie.');
+      if (document && document.address !== address)
+        throw new PublicPdfError('W jednej odpowiedzi można pobrać jeden publiczny PDF.');
+      document ??= { address, source: load(address) };
+      const source = await document.source;
+      const reason = check(source.metadata);
+      if (reason) throw new PublicPdfError(reason);
+      return source;
+    },
+  };
 }
