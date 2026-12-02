@@ -16,7 +16,7 @@ Upload materiału wymaga administratora oraz App Check we wdrożonej funkcji; lo
 
 Prywatne źródła agenta obsługuje `src/creator-source.mjs`: PDF do 20 MiB i 500 stron, JPEG, PNG lub WebP do 8 MiB, maksymalnie 20 plików na miejsce. Pliki są w prywatnej ścieżce bucketa dev, a metadane w `creatorSourceSets`. Usunięcie nowego szkicu sprząta pliki i metadane. Agent może przekazać wybrany oryginalny PDF lub obraz do Gemini i otrzymuje wyniki z numerami stron i informacją o problemach z odczytem. Backend raportuje zużycie, w tym tokeny odzyskane z automatycznego cache. Szczegóły limitów i dostępu znajdują się w TECHNICAL.
 
-`src/creator-source-pdf.mjs` udostępnia sprawdzanie liczby stron i rasteryzację pojedynczej strony PDF w workerze. `src/creator-ai-scans.mjs` obsługuje analizę położenia ramki oraz generowanie obrazu strony i miniatury w Storage. `editDraft` wiąże gotowy materiał ze szkicem i opcjonalnie ze wzmianką, używając identyfikatora z tej samej tury.
+`src/creator-source-pdf.mjs` udostępnia sprawdzanie liczby stron i rasteryzację pojedynczej strony PDF w workerze. `src/creator-ai-scans.mjs` wyznacza ramkę i w osobnej analizie weryfikuje zawartość wskazanego obszaru. Do generowania skanu z ramką lub przycięcia używa identyfikatora potwierdzonego obrazu z tej samej tury. `editDraft` wiąże gotowy materiał ze szkicem i opcjonalnie ze wzmianką.
 
 Opcjonalne polecenie `npm run creator:local -- --firebase-cli --genkit-metrics` eksportuje metryki Genkit do Google Cloud Monitoring. Wymaga dostępu operatora do zapisu metryk. Logi i ślady nie są eksportowane.
 

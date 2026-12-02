@@ -140,8 +140,15 @@ test('full analysis, region analysis and crop share the original public PDF with
   const scans = creatorAiScanTools({
     ai: {
       dynamicTool,
-      generate: async ({ prompt }) => {
+      generate: async ({ prompt, system }) => {
         assert.match(prompt[0].media.url, /^data:image\/jpeg;base64,/u);
+        if (system.includes('Ustaw matches')) {
+          const region = await sharp(
+            Buffer.from(prompt[0].media.url.split(',')[1], 'base64'),
+          ).metadata();
+          assert.deepEqual([region.width, region.height], [540, 600]);
+          return { output: { matches: true, evidence: 'Czarny prostokąt' } };
+        }
         return { output: { box, wholePageAboutPlace: false } };
       },
     },
@@ -175,12 +182,11 @@ test('full analysis, region analysis and crop share the original public PDF with
     [2],
   );
   const page = { url, page: full.findings[0].page };
-  assert.deepEqual(await analyze.invoke({ ...page, fragment: 'tekst' }), {
-    ok: true,
-    box,
-    wholePageAboutPlace: false,
-  });
-  const result = await generate.invoke({ ...page, box, presentation: 'crop' });
+  const analysis = await analyze.invoke({ ...page, fragment: 'tekst' });
+  assert.equal(analysis.ok, true, analysis.error);
+  assert.equal(analysis.wholePageAboutPlace, false);
+  assert.equal((await generate.invoke({ ...page, analysisId: analysis.analysisId })).ok, false);
+  const result = await generate.invoke({ analysisId: analysis.analysisId, presentation: 'crop' });
   assert.equal(result.ok, true, result.error);
   assert.equal(result.presentation, 'crop');
   assert.equal(downloads, 1);
@@ -195,7 +201,7 @@ test('full analysis, region analysis and crop share the original public PDF with
   assert.equal(files.size, 0);
 });
 
-test('a fragment from a public PDF defaults to a visible frame on the entire page', async () => {
+test('only a verified fragment can be framed, on the same page that was verified', async () => {
   const files = new Map();
   const turnSignal = signal();
   const sources = creatorTurnSources({
@@ -205,7 +211,14 @@ test('a fragment from a public PDF defaults to a visible frame on the entire pag
     download: async () => sourcePdf(),
   });
   const scans = creatorAiScanTools({
-    ai: { dynamicTool: (_definition, invoke) => invoke },
+    ai: {
+      dynamicTool: (_definition, invoke) => invoke,
+      generate: async ({ system, prompt }) => ({
+        output: system.includes('Ustaw matches')
+          ? { matches: prompt[1].text === 'Czarny prostokąt', evidence: 'Czarny prostokąt' }
+          : { box: { left: 100, top: 200, right: 550, bottom: 700 }, wholePageAboutPlace: false },
+      }),
+    },
     sources,
     bucket: {
       file: (path) => ({
@@ -216,14 +229,16 @@ test('a fragment from a public PDF defaults to a visible frame on the entire pag
     },
     signal: turnSignal,
     send: () => {},
+    accountUsage: () => {},
   });
-  const [, generate] = scans.tools;
+  const [analyze, generate] = scans.tools;
   assert.equal((await generate({ url, page: 2 })).ok, false);
-  const result = await generate({
-    url,
-    page: 2,
-    box: { left: 100, top: 200, right: 550, bottom: 700 },
-  });
+  const rejected = await analyze({ url, page: 1, fragment: 'Inny fragment' });
+  assert.equal(rejected.ok, false);
+  assert.equal(files.size, 0);
+  const accepted = await analyze({ url, page: 2, fragment: 'Czarny prostokąt' });
+  assert.equal(accepted.ok, true, accepted.error);
+  const result = await generate({ analysisId: accepted.analysisId });
   assert.equal(result.ok, true, result.error);
   assert.equal(result.presentation, 'framed-page');
   const { material } = scans.generated.get(result.materialId);

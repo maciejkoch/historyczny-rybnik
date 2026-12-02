@@ -26,9 +26,15 @@ function setup(initial, existingPlace = false, scan) {
         const edit = (input) => tool('editDraft', input);
 
         if (scan) {
+          if (prompt.includes('Ustaw wholePageAboutPlace'))
+            return text(JSON.stringify({ box: scan.box, wholePageAboutPlace: false }));
+          if (prompt.includes('Ustaw matches'))
+            return text(JSON.stringify({ matches: true, evidence: 'Czarny prostokąt' }));
           if (latest.role === 'tool') {
             const result = latest.content[0].toolResponse;
             assert.equal(result.output.ok, true, result.output.error);
+            if (result.name === 'analyzeScanPage')
+              return tool('generateScanImage', { analysisId: result.output.analysisId });
             if (result.name === 'generateScanImage')
               return edit({
                 attachMaterial: { materialId: result.output.materialId, mentionId: 'wzmianka' },
@@ -36,8 +42,12 @@ function setup(initial, existingPlace = false, scan) {
               });
             return text('Zapisano materiał.');
           }
-          if (latest.content[0].text === 'Możesz już dodać materiał ze strony drugiej.')
-            return tool('generateScanImage', scan);
+          if (latest.content[0].text === 'Możesz już dodać materiał ze strony drugiej.') {
+            const { box, ...page } = scan;
+            return box
+              ? tool('analyzeScanPage', { ...page, fragment: 'Czarny prostokąt' })
+              : tool('generateScanImage', page);
+          }
           return text('Czy dodać stronę 2 do wzmianki?');
         }
 
