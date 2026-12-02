@@ -50,7 +50,7 @@ Agent dobiera potrzebne źródło i zleca Gemini analizę całego wybranego PDF-
 
 ## 8. Skany z ramką przygotowane przez AI
 
-Agent wybiera stronę i fragment. Przy zapisie kod przygotowuje pełny skan z ramką i miniaturę, dodaje materiał do szkicu i łączy go ze wzmianką, jeśli wynika to z polecenia. Gotowy skan jest widoczny na karcie szkicu po zapisie. Agent stosuje zasady zgody na zmiany szkicu z zadania 6.
+Agent wybiera stronę i ustala, czy dodać ją w całości, czy zaznaczyć fragment ramką. Po zgodzie administratora materiał jest zapisywany w szkicu, a w wariancie z ramką zapis poprzedza wywołanie narzędzia rysującego. Gotowy skan i jego opcjonalne powiązanie ze wzmianką są widoczne na karcie szkicu po zapisie.
 
 [Plan techniczny fazy 8](plan-fazy-8.md) określa kontrakt narzędzia, zapis materiału i kryteria odbioru.
 

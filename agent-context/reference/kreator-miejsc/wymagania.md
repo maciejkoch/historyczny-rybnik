@@ -44,7 +44,7 @@ Historia rozmowy jest zachowana w bieżącej sesji edycji, lecz nie jest trwale 
 
 Prywatne źródła pozostają przypisane do miejsca przy kolejnym otwarciu edytora, publikacji i przywróceniu wersji. Lista pod rozmową pokazuje pliki i stan przesyłania oraz umożliwia ponowienie operacji i usuwanie. Usunięcie nowego szkicu usuwa jego źródła.
 
-AI może przeanalizować wielostronicowy PDF i wybrać właściwą stronę oraz fragment. Przy zapisie kreator generuje pełny skan z ramką i dodaje go do szkicu. Jeżeli wynika to z polecenia lub kontekstu, wiąże materiał z właściwą wzmianką. Administrator ocenia gotowy materiał w karcie szkicu po zapisie. W formularzu nie rysuje ręcznie ramki.
+AI może przeanalizować wielostronicowy PDF i wybrać właściwą stronę. Proponuje dodanie całej strony albo zaznaczenie fragmentu ramką i pyta administratora o zgodę na dodanie materiału. Jeżeli wynika to z polecenia lub kontekstu, wiąże materiał z właściwą wzmianką. Administrator ocenia gotowy materiał w karcie szkicu po zapisie. W formularzu nie rysuje ręcznie ramki.
 
 ### Praca AI i zatwierdzanie zmian
 
@@ -53,7 +53,7 @@ Interfejs pokazuje, że AI pracuje, i przedstawia możliwie szczegółowy, rzecz
 - **Nowe miejsce z pustym szkicem:** agent może od razu uzupełniać cały szkic. Pusty szkic to szkic nowego miejsca bez treści wprowadzonej przez administratora lub agenta. Wartości techniczne i domyślne nie stanowią treści. Zgoda nie jest potrzebna w trakcie tego samego zadania rozpoczętego na pustym szkicu.
 - **Istniejące miejsce lub uzupełniony szkic:** przed pierwszym zapisem danego zadania agent krótko przedstawia w panelu AI zamierzony zakres, np. „Proponuję zmienić opis i dodać wzmiankę”. Administrator może zgodzić się, odmówić lub doprecyzować zakres własnymi słowami. Po „dodaj wzmiankę, ale nie zmieniaj opisu” agent zapisuje samą wzmiankę.
 
-Backend przekazuje stan szkicu. Model stosuje instrukcję rozmowy i wywołuje narzędzie zapisu, gdy zakres edycji jest uzgodniony. Formularz i karta pokazują kolejne zapisy do tego samego szkicu, który edytuje administrator. Jeśli agent powołuje się na źródło, podaje jego nazwę oraz dostępne wskazanie, np. stronę dokumentu. Publikacja jest osobną akcją administratora.
+Backend przekazuje stan szkicu. Model stosuje instrukcję rozmowy i wywołuje narzędzie zapisu, gdy zakres edycji jest uzgodniony. Dodanie skanu PDF jako materiału wymaga zgody także w pustym nowym szkicu. Formularz i karta pokazują kolejne zapisy do tego samego szkicu, który edytuje administrator. Jeśli agent powołuje się na źródło, podaje jego nazwę oraz dostępne wskazanie, np. stronę dokumentu. Publikacja jest osobną akcją administratora.
 
 Przed uruchomieniem agenta aplikacja kończy automatyczny zapis ręcznych zmian. W przypadku błędu informuje o nim i wstrzymuje uruchomienie. Ostatni zapis wspólnego szkicu wygrywa również przy pracy dwóch administratorów. Po przerwaniu połączenia aplikacja ponownie odczytuje szkic, żeby pokazać faktycznie zapisany stan.
 
