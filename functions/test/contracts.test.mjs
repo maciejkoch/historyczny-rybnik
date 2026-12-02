@@ -128,7 +128,7 @@ test('the reply contract keeps the full model text, including content below sour
   assert.equal(
     aiChatReplySchema.parse({
       text,
-      approval: false,
+      approval: null,
       conversationId: 'aa28c1d3-cca8-4ed1-84bd-b69ae78ac22e',
       costUsd: 0,
       costComplete: true,

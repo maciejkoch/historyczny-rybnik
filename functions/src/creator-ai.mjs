@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { generateMiddleware, genkit } from 'genkit/beta';
 import { disableGenkitOTelInitialization } from 'genkit/tracing';
 import { vertexAI } from '@genkit-ai/google-genai';
@@ -19,14 +20,11 @@ import {
 import { creatorAiSearch } from './creator-ai-search.mjs';
 import { approvedDraftPatch } from './creator-ai-approval.mjs';
 import { conversationPrompt, invalidToolJsonPrompt } from './creator-prompts/conversation.mjs';
-import {
-  approvalDescription,
-  approvalProposalDescription,
-  editDraftDescription,
-} from './creator-prompts/editing.mjs';
+import { editDraftDescription, editProposalDescription } from './creator-prompts/editing.mjs';
 import { searchSystem } from './creator-prompts/search.mjs';
 import { sourceSystem, sourceUrlPrompt, sourceUrlSystem } from './creator-prompts/sources.mjs';
 import {
+  AI_APPROVAL_MESSAGES,
   AI_MESSAGE_LIMIT,
   aiChatRequestSchema,
   aiChatReplySchema,
@@ -35,36 +33,30 @@ import {
 const PROJECT = 'historyczny-rybnik';
 const MODEL = 'gemini-3.5-flash-lite';
 const sourceOutput = { jsonSchema: z.toJSONSchema(sourceAnalysisSchema, { target: 'draft-07' }) };
-const approvalInput = z.strictObject({
+const editInput = z.strictObject({
   proposal: z
     .string()
     .min(1)
     .max(AI_MESSAGE_LIMIT)
     .refine((text) => text.trim().length > 0)
-    .describe(approvalProposalDescription),
+    .describe(editProposalDescription),
   patch: draftDataSchema,
 });
-const approvalFields = z.strictObject({
-  fields: z.array(z.enum(Object.keys(draftDataSchema.shape))).optional(),
-});
-
 class CreatorTurnError extends Error {}
 
 const editToolConfig = {
   name: 'editDraft',
   description: editDraftDescription,
-  inputJsonSchema: z.toJSONSchema(draftDataSchema, { target: 'openapi-3.0' }),
-};
-
-const approvalToolConfig = {
-  name: 'askForApproval',
-  description: approvalDescription,
   // Genkit's tool validator uses Ajv with the draft-07 metaschema.
-  inputJsonSchema: z.toJSONSchema(approvalInput, { target: 'draft-07' }),
+  inputJsonSchema: z.toJSONSchema(editInput, { target: 'draft-07' }),
 };
 
 function isInvalidModelJson(error) {
   return error instanceof Error && error.message.includes('Model generated invalid JSON syntax');
+}
+
+function approvalDecision(message) {
+  return Object.keys(AI_APPROVAL_MESSAGES).find((key) => message === AI_APPROVAL_MESSAGES[key]);
 }
 
 function estimateModelCost(usage) {
@@ -83,17 +75,15 @@ export function createCreatorAi({
   authClient,
   checkAccess = authorizeCreator,
   metrics = false,
+  modelPlugin = vertexAI,
 } = {}) {
   let runtime;
   async function runTurn(db, input, send, connectionSignal, openSources, session, onChunk, turn) {
     const { id, message, webSearch } = input;
     const messages = session.getMessages();
     const pendingApproval = session.getCustom()?.pendingApproval ?? null;
-    const rejected = message === 'Odrzucam przedstawiony plan.';
-    const explicitlyApproved = message === 'Zatwierdzam przedstawiony plan.';
-    turn.pendingApproval = rejected ? null : pendingApproval;
+    turn.pendingApproval = pendingApproval;
     const draft = await readCreatorAiDraft(db, id);
-    const sources = openSources?.(id);
     const currentLinks = chatSourceLinks(message);
     const { links: historyLinks, previousQueries } = creatorConversationSources(messages);
     const links = [...new Set([...currentLinks, ...historyLinks])].slice(0, MAX_CHAT_LINKS);
@@ -103,7 +93,7 @@ export function createCreatorAi({
       return value !== null && typeof value === 'object' && Object.values(value).some(hasContent);
     };
     const { location, ...content } = draft.data;
-    const emptyNewDraft =
+    const writeDirectly =
       !draft.existingPlace &&
       !hasContent(content) &&
       !hasContent(location?.coordinates) &&
@@ -117,16 +107,16 @@ export function createCreatorAi({
       else costUsd += cost;
       return cost;
     };
-    let draftSaved = false;
     let pendingWrites = Promise.resolve();
     let retriedInvalidJson = false;
     let modelStep = 0;
     let approval;
-    let approvedPatch;
     let search;
     const reply = (text) => ({
       text: text.trim() ? text : 'AI nie przygotowało odpowiedzi.',
-      approval: Boolean(turn.pendingApproval),
+      approval: turn.pendingApproval
+        ? { proposalId: turn.pendingApproval.proposalId, patch: turn.pendingApproval.patch }
+        : null,
       costUsd,
       costComplete,
       ...(search?.queries !== undefined ? { searchQueries: search.queries } : {}),
@@ -136,11 +126,54 @@ export function createCreatorAi({
       return reply(approval.proposal);
     };
 
+    const write = (patch, { notify = true } = {}) => {
+      pendingWrites = pendingWrites.then(async () => {
+        signal.throwIfAborted();
+        await send({ type: 'progress', text: 'Zapisuję zmiany w szkicu.' });
+        let data;
+        try {
+          data = await patchCreatorAiDraft(db, id, patch, draft.data, signal);
+        } catch (error) {
+          if (error.code === 'failed-precondition') {
+            turn.pendingApproval = null;
+            throw new CreatorTurnError('Szkic się zmienił. Odśwież go i ponów polecenie.');
+          }
+          if (error.code !== 'invalid-argument') throw error;
+          return { ok: false, error: 'Zmiana nie spełnia zasad zapisu szkicu lub materiału.' };
+        }
+        draft.data = data;
+        turn.pendingApproval = null;
+        if (notify) await send({ type: 'saved', data });
+        return { ok: true };
+      });
+      return pendingWrites;
+    };
     try {
-      if (!pendingApproval && (rejected || explicitlyApproved))
-        return reply('Nie ma oczekującej propozycji zmian.');
-      if (rejected) return reply('Propozycja odrzucona.');
-      const { ai, askForApproval } = runtime;
+      const explicitDecision = input.decision;
+      if (explicitDecision) {
+        if (
+          !pendingApproval ||
+          (input.proposalId && input.proposalId !== pendingApproval.proposalId)
+        )
+          return reply('Ta propozycja nie jest już dostępna.');
+        if (explicitDecision === 'reject') {
+          turn.pendingApproval = null;
+          return reply('Propozycja odrzucona.');
+        }
+        const patch = approvedDraftPatch(pendingApproval, draft.data);
+        if (!patch) {
+          turn.pendingApproval = null;
+          return reply('Szkic zmienił się od przedstawienia propozycji. Poproś o nową propozycję.');
+        }
+        const result = await write(patch, { notify: false });
+        if (result.ok)
+          return { ...reply('Zastosowano zatwierdzoną propozycję.'), savedDraft: draft.data };
+        turn.pendingApproval = null;
+        return reply(result.error);
+      }
+
+      const sources = openSources?.(id);
+      const { ai } = runtime;
       await send({ type: 'progress', text: 'Analizuję szkic i polecenie.' });
       const analyzePdf = (prompt) =>
         ai.generate({
@@ -154,6 +187,7 @@ export function createCreatorAi({
       const sourceTools = sources
         ? creatorAiSourceTools({
             ai,
+            draftId: id,
             sources,
             signal,
             send,
@@ -181,8 +215,7 @@ export function createCreatorAi({
             })
           : null;
       search = creatorAiSearch({
-        enabled: webSearch && !explicitlyApproved,
-        canSearch: () => !approvedPatch,
+        enabled: webSearch,
         registerLinks: (results) => {
           for (const { url } of results) {
             if (!links.includes(url)) links.push(url);
@@ -204,61 +237,18 @@ export function createCreatorAi({
             config: { maxOutputTokens: 900, store: false, tools: [{ googleSearch: {} }] },
           }),
       });
-      const write = (patch) => {
-        pendingWrites = pendingWrites.then(async () => {
-          signal.throwIfAborted();
-          await send({ type: 'progress', text: 'Zapisuję zmiany w szkicu.' });
-          let data;
-          try {
-            data = await patchCreatorAiDraft(db, id, patch, draft.data, signal);
-          } catch (error) {
-            if (error.code === 'failed-precondition') {
-              turn.pendingApproval = null;
-              throw new CreatorTurnError('Szkic się zmienił. Odśwież go i ponów polecenie.');
-            }
-            if (error.code !== 'invalid-argument') throw error;
-            return { ok: false, error: 'Zmiana nie spełnia zasad zapisu szkicu lub materiału.' };
-          }
-          draftSaved = true;
-          draft.data = data;
-          await send({ type: 'saved', data });
-          return { ok: true };
-        });
-        return pendingWrites;
-      };
-      const editDraft = ai.dynamicTool(editToolConfig, write);
-      const applyApprovedDraftEdit = ai.dynamicTool(
-        {
-          name: 'applyApprovedDraftEdit',
-          description:
-            'Zapisz wyłącznie pola oczekującej propozycji zatwierdzone przez użytkownika w bieżącej wiadomości.',
-          inputJsonSchema: z.toJSONSchema(approvalFields, { target: 'draft-07' }),
-        },
-        async () => {
-          if (!turn.pendingApproval || draftSaved || !approvedPatch)
-            return { ok: false, error: 'Brak zgody na zapis tej propozycji.' };
-          const result = await write(approvedPatch);
-          if (result.ok) {
-            turn.pendingApproval = null;
-            approvedPatch = null;
-          }
-          return result;
-        },
-      );
-      const discardDraftEdit = ai.dynamicTool(
-        {
-          name: 'discardDraftEdit',
-          description: 'Odrzuć oczekującą propozycję na prośbę użytkownika.',
-          inputJsonSchema: z.toJSONSchema(z.strictObject({}), { target: 'draft-07' }),
-        },
-        () => {
-          if (modelStep !== 1 || explicitlyApproved)
-            return { ok: false, error: 'Brak decyzji o odrzuceniu propozycji.' };
-          turn.pendingApproval = null;
-          approvedPatch = null;
-          return { ok: true };
-        },
-      );
+      const editDraft = ai.dynamicTool(editToolConfig, ({ proposal, patch }, { interrupt }) => {
+        if (writeDirectly) return write(patch);
+        approval = {
+          proposal,
+          patch,
+          proposalId: randomUUID(),
+          baseline: Object.fromEntries(
+            Object.keys(patch).map((field) => [field, draft.data[field]]),
+          ),
+        };
+        return interrupt();
+      });
 
       // Runs before Genkit dispatches tools, once for each logical model step.
       const trackModelStep = async (modelRequest, options, next) => {
@@ -273,7 +263,7 @@ export function createCreatorAi({
           retriedInvalidJson = true;
           costComplete = false;
           await send({ type: 'progress', text: 'Ponawiam krok po błędzie formatu odpowiedzi AI.' });
-          console.info('Creator AI: retrying invalid model JSON', { modelStep });
+          console.info('Creator AI: retrying invalid model JSON', { draftId: id, modelStep });
           response = await next(
             {
               ...modelRequest,
@@ -297,52 +287,18 @@ export function createCreatorAi({
 
         accountUsage(response.usage);
 
+        if (writeDirectly) return response;
         const modelMessage = response.message ?? response.candidates?.[0]?.message;
-        const approvalPart = modelMessage?.content.find(
-          (part) => part.toolRequest?.name === approvalToolConfig.name,
+        const editPart = modelMessage?.content.find(
+          ({ toolRequest }) => toolRequest?.name === editToolConfig.name,
         );
-        const decisions = modelMessage?.content.filter(({ toolRequest }) =>
-          ['applyApprovedDraftEdit', 'discardDraftEdit'].includes(toolRequest?.name),
-        );
-        if (!approvalPart) {
-          const decision = decisions?.[0]?.toolRequest;
-          if (decision?.name === 'applyApprovedDraftEdit' && modelStep === 1) {
-            const parsed = approvalFields.safeParse(decision.input);
-            if (parsed.success) {
-              approvedPatch = approvedDraftPatch(
-                pendingApproval,
-                draft.data,
-                explicitlyApproved ? [] : (parsed.data.fields ?? []),
-              );
-            }
-          }
-          if (decisions?.length > 1)
-            return {
-              ...response,
-              message: {
-                ...modelMessage,
-                content: modelMessage.content.filter((part) => part === decisions[0]),
-              },
-            };
-          return response;
-        }
-        const plan = approvalInput.safeParse(approvalPart.toolRequest.input);
-        if (!plan.success || !Object.keys(plan.data.patch).length)
-          throw new CreatorTurnError('AI nie przygotowało czytelnego planu. Ponów polecenie.');
-        approval = {
-          ...plan.data,
-          baseline: Object.fromEntries(
-            Object.keys(plan.data.patch).map((field) => [field, draft.data[field]]),
-          ),
-        };
-        // A pause must win over every other tool in the same model response.
+        if (!editPart) return response;
+        // Pending approval takes precedence over parallel tool calls.
         return {
           ...response,
           message: {
             ...modelMessage,
-            content: modelMessage.content.filter(
-              (part) => !part.toolRequest || part === approvalPart,
-            ),
+            content: modelMessage.content.filter((part) => !part.toolRequest || part === editPart),
           },
         };
       };
@@ -352,8 +308,8 @@ export function createCreatorAi({
         tool: (part, options, next) => {
           const { name, ref, input } = part.toolRequest;
           if (name !== editToolConfig.name) return next(part, options);
-          const parsed = draftDataSchema.safeParse(input);
-          if (!parsed.success || !Object.keys(parsed.data).length) {
+          const parsed = editInput.safeParse(input);
+          if (!parsed.success || !Object.keys(parsed.data.patch).length) {
             return {
               toolResponse: {
                 name,
@@ -370,12 +326,10 @@ export function createCreatorAi({
       }));
       const generated = ai.generateStream({
         model: vertexAI.model(MODEL),
-        system: conversationPrompt(draft.data),
+        system: conversationPrompt(draft.data, pendingApproval?.patch),
         messages,
         tools: [
-          ...(emptyNewDraft && !pendingApproval ? [editDraft] : []),
-          askForApproval,
-          ...(pendingApproval ? [applyApprovedDraftEdit, discardDraftEdit] : []),
+          editDraft,
           ...sourceTools,
           ...(linkReader ? [linkReader.tool] : []),
           ...(search ? [search.tool] : []),
@@ -400,6 +354,7 @@ export function createCreatorAi({
     } catch (error) {
       if (error instanceof CreatorTurnError) return reply(error.message);
       console.warn('Creator AI: turn failed', {
+        draftId: id,
         modelStep,
         retriedInvalidJson,
         aborted: signal.aborted,
@@ -417,7 +372,7 @@ export function createCreatorAi({
       if (!metrics) disableGenkitOTelInitialization();
       const ai = genkit({
         plugins: [
-          vertexAI({
+          modelPlugin({
             projectId: PROJECT,
             location: 'global',
             ...(authClient ? { googleAuth: { authClient, projectId: PROJECT } } : {}),
@@ -426,21 +381,33 @@ export function createCreatorAi({
       });
       runtime = {
         ai,
-        askForApproval: ai.defineInterrupt(approvalToolConfig),
         conversations: createCreatorConversations(ai),
       };
     }
-    const { id, conversationId, message } = parsed.data;
+    const { id, conversationId } = parsed.data;
+    const message =
+      'decision' in parsed.data ? AI_APPROVAL_MESSAGES[parsed.data.decision] : parsed.data.message;
+    const decision = 'decision' in parsed.data ? parsed.data.decision : approvalDecision(message);
     const signal = connectionSignal ?? new AbortController().signal;
     const result = await runtime.conversations({
       owner: request.auth.uid,
       id,
       conversationId,
       message,
-      signal,
+      signal: decision ? undefined : signal,
+      recordHistory: !decision,
       send,
       run: (session, onChunk, turn) =>
-        runTurn(db, parsed.data, send, signal, openSources, session, onChunk, turn),
+        runTurn(
+          db,
+          { ...parsed.data, message, decision },
+          send,
+          signal,
+          openSources,
+          session,
+          onChunk,
+          turn,
+        ),
     });
     return aiChatReplySchema.parse(result);
   };

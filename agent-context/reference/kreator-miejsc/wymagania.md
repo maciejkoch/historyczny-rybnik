@@ -16,7 +16,7 @@ Lista umożliwia wyszukiwanie po nazwie, edycję miejsca i utworzenie nowego. Po
 
 ## Instrukcje dla AI
 
-Agent otrzymuje stałą instrukcję określającą cel i kontekst pracy: przygotowywanie oraz edycję historycznych miejsc Rybnika, przede wszystkim z okresu przedwojennego. Instrukcja obejmuje znaczenie modelu miejsca, pracę ze źródłami i narzędziami, oznaczanie niepewności, pytanie o niejasne polecenia oraz uzyskiwanie zgody przed edycją uzupełnionego szkicu. Stałe zasady są utrzymywane wraz z aplikacją.
+Agent otrzymuje stałą instrukcję określającą cel i kontekst pracy: przygotowywanie oraz edycję historycznych miejsc Rybnika, przede wszystkim z okresu przedwojennego. Instrukcja obejmuje znaczenie modelu miejsca, pracę ze źródłami i narzędziami, oznaczanie niepewności, pytanie o niejasne polecenia oraz zgłaszanie zmian. Stałe zasady są utrzymywane wraz z aplikacją.
 
 Na stronie listy miejsc administrator ma dostęp do sekcji **„Instrukcje dla AI”**. Może tam edytować i zapisać dodatkowe wskazówki redakcyjne, np. dotyczące stylu opisów lub sposobu pracy ze źródłami, oraz przywrócić domyślne wskazówki. Interfejs informuje, że wskazówki są wspólne dla administratorów, i pokazuje czas ostatniej zmiany. Zapisana konfiguracja jest przekazywana agentowi przy kolejnych uruchomieniach bez potrzeby wydania nowej wersji aplikacji.
 
@@ -51,9 +51,9 @@ AI może przeanalizować wielostronicowy PDF, wybrać właściwą stronę i przy
 Interfejs pokazuje, że AI pracuje, i przedstawia możliwie szczegółowy, rzeczywisty postęp — zakres dostępnych informacji zależy od wybranego rozwiązania. Nie należy sugerować działań, których nie można potwierdzić. Podczas pracy AI formularz jest tylko do odczytu.
 
 - **Nowe miejsce z pustym szkicem:** agent może od razu uzupełniać cały szkic. Pusty szkic to szkic nowego miejsca bez treści wprowadzonej przez administratora lub agenta. Wartości techniczne i domyślne nie stanowią treści. Zgoda nie jest potrzebna w trakcie tego samego zadania rozpoczętego na pustym szkicu.
-- **Istniejące miejsce lub uzupełniony szkic:** przed pierwszym zapisem danego zadania agent krótko przedstawia w panelu AI zamierzony zakres, np. „Proponuję zmienić opis i dodać wzmiankę”. Administrator może wybrać **„Zatwierdź”**, **„Odrzuć”** albo odpowiedzieć własnymi słowami. „Dodaj wzmiankę, ale nie zmieniaj opisu” upoważnia agenta do dodania wzmianki. Agent interpretuje odpowiedź w kontekście rozmowy, prosi o wyjaśnienie, gdy zgoda jest niejasna, i po odrzuceniu pozostawia szkic bez zmian.
+- **Istniejące miejsce lub uzupełniony szkic:** przed pierwszym zapisem danego zadania agent krótko przedstawia w panelu AI zamierzony zakres, np. „Proponuję zmienić opis i dodać wzmiankę”. Administrator może wybrać **„Zatwierdź”**, **„Odrzuć”** albo doprecyzować zakres w rozmowie. Po „dodaj wzmiankę, ale nie zmieniaj opisu” agent zgłasza do zatwierdzenia samą wzmiankę.
 
-Zasady uzyskiwania i interpretowania zgody są częścią instrukcji systemowej. Formularz i karta pokazują kolejne zapisy do tego samego szkicu, który edytuje administrator. Jeśli agent powołuje się na źródło, podaje jego nazwę oraz dostępne wskazanie, np. stronę dokumentu. Publikacja jest osobną akcją administratora.
+Backend wybiera bezpośredni zapis albo zatwierdzenie w panelu. Zatwierdzenie uruchamia zapis bez wywołania modelu. Formularz i karta pokazują kolejne zapisy do tego samego szkicu, który edytuje administrator. Jeśli agent powołuje się na źródło, podaje jego nazwę oraz dostępne wskazanie, np. stronę dokumentu. Publikacja jest osobną akcją administratora.
 
 Przed uruchomieniem agenta aplikacja kończy automatyczny zapis ręcznych zmian. W przypadku błędu informuje o nim i wstrzymuje uruchomienie. Ostatni zapis wspólnego szkicu wygrywa również przy pracy dwóch administratorów. Po przerwaniu połączenia aplikacja ponownie odczytuje szkic, żeby pokazać faktycznie zapisany stan.
 
@@ -123,7 +123,7 @@ Przycisk „Publikuj” publikuje zapisany szkic: tworzy publiczną kartę noweg
 - Agent otrzymuje stałe instrukcje o celu i kontekście projektu. Administrator może z listy miejsc zapisać lub przywrócić wspólne dodatkowe wskazówki, które działają bez wydania aplikacji i nie omijają zabezpieczeń.
 - AI rozumie cel pracy, model, aktualny formularz i kontekst bieżącej rozmowy; korzysta z wybranych PDF-ów i obrazów przypisanych do miejsca i wskazuje istotne strony.
 - AI może przygotować skan z ramką bez ręcznego rysowania jej w formularzu.
-- Agent zaczyna od razu na nowym pustym szkicu. Przy uzupełnionym szkicu opowiada krótko o zamierzonych zmianach i czeka na zgodę. Rozumie częściową zgodę opisaną w rozmowie.
+- Agent zaczyna od razu na nowym pustym szkicu. Przy uzupełnionym szkicu opowiada krótko o zamierzonych zmianach i czeka na zgodę. Użytkownik może zawęzić propozycję w rozmowie i zatwierdzić jej nowy zakres.
 - Formularz jest tylko do odczytu podczas aktywnej pracy AI. Formularz i podgląd pokazują zapisane zmiany.
 - Przed pracą AI ręczne zmiany są zapisane, a błąd zapisu jest zgłaszany. Ostatni zapis wspólnego szkicu wygrywa.
 - Po każdej odpowiedzi AI panel pokazuje szacowany koszt odpowiedzi i łączny szacunek rozmowy.

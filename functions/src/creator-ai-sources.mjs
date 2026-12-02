@@ -26,6 +26,7 @@ export const sourceAnalysisSchema = z.strictObject({
 
 export function creatorAiSourceTools({
   ai,
+  draftId,
   sources,
   signal,
   send,
@@ -128,6 +129,7 @@ export function creatorAiSourceTools({
       else if (!found.length) result += ' Bez potwierdzonego wyniku.';
     }
     console.info('Creator AI source analysis', {
+      draftId,
       ok: Boolean(findings),
       pages: metadata.pages ?? 1,
       found: found.length,

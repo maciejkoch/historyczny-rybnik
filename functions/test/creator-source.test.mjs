@@ -24,6 +24,7 @@ test('source reading sends the original before the question and reports cache us
   let downloads = 0;
   const [list, analyze] = creatorAiSourceTools({
     ai: genkit({}),
+    draftId: 'test-draft',
     sources: {
       list: async () => [metadata],
       read: async (sourceId, limit) => {
@@ -81,6 +82,7 @@ test('source reading enforces attachment and turn budgets before downloading med
   let calls = 0;
   const [, analyze] = creatorAiSourceTools({
     ai: genkit({}),
+    draftId: 'test-draft',
     sources: {
       read: async (sourceId, limit) => {
         if (sourceId !== metadata.id) throw Object.assign(new Error(), { code: 'not-found' });

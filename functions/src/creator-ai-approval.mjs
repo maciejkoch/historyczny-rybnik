@@ -1,15 +1,12 @@
 import { isDeepStrictEqual } from 'node:util';
 
-export function approvedDraftPatch(proposal, draft, fields) {
+export function approvedDraftPatch(proposal, draft) {
   if (!proposal) return null;
-  const approvedFields = fields.length ? fields : Object.keys(proposal.patch);
   if (
-    !approvedFields.every(
-      (field) =>
-        Object.hasOwn(proposal.patch, field) &&
-        isDeepStrictEqual(draft[field], proposal.baseline[field]),
+    !Object.keys(proposal.patch).every((field) =>
+      isDeepStrictEqual(draft[field], proposal.baseline[field]),
     )
   )
     return null;
-  return Object.fromEntries(approvedFields.map((field) => [field, proposal.patch[field]]));
+  return proposal.patch;
 }

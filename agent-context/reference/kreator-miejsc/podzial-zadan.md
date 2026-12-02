@@ -36,9 +36,9 @@ Walidacja pełnego szkicu, publikacja nowego miejsca lub zmian istniejącego wra
 
 ## 6. Agent edytujący szkic i szacowany koszt
 
-Agent Genkit zna model miejsca, aktualny szkic i kontekst rozmowy. Edytuje szkic przez wspólną logikę zapisu, a panel AI pokazuje rzeczywisty postęp. Nowy pusty szkic może uzupełnić od razu. Przy uzupełnionym szkicu agent krótko przedstawia zamierzony zakres w panelu AI i czeka na zatwierdzenie, odrzucenie lub odpowiedź tekstową. Instrukcja systemowa przypisuje modelowi interpretację zgody. Ręczne zmiany są zapisywane przed uruchomieniem agenta, a podczas jego pracy formularz jest tylko do odczytu. Formularz i podgląd pokazują kolejne zapisy. Po każdej odpowiedzi panel pokazuje szacowany koszt odpowiedzi oraz sumę rozmowy.
+Agent Genkit zna model miejsca, aktualny szkic i kontekst rozmowy. Edytuje szkic przez wspólną logikę zapisu, a panel AI pokazuje rzeczywisty postęp. Agent zgłasza zmiany tym samym narzędziem dla każdego szkicu. Backend zapisuje je w pustym nowym szkicu od razu, a dla uzupełnionego szkicu pokazuje propozycję w panelu. Zatwierdzenie uruchamia zapis bez wywołania modelu. Ręczne zmiany są zapisywane przed uruchomieniem agenta, a podczas jego pracy formularz jest tylko do odczytu. Formularz i podgląd pokazują kolejne zapisy. Po każdej odpowiedzi panel pokazuje szacowany koszt odpowiedzi oraz sumę rozmowy.
 
-**Odbiór lokalny przez właściciela.** Agent uzupełnia nowy pusty szkic bez dodatkowej zgody. Dla uzupełnionego szkicu proponuje zmianę opisu i dodanie wzmianki. Po odpowiedzi „Dodaj wzmiankę, ale nie zmieniaj opisu” zapisuje wzmiankę. Odrzucenie osobnej propozycji pozostawia szkic bez zmian. Po każdej odpowiedzi panel aktualizuje szacunek kosztu.
+**Odbiór lokalny przez właściciela.** Agent uzupełnia nowy pusty szkic bez dodatkowej zgody. Dla uzupełnionego szkicu proponuje zmianę opisu i dodanie wzmianki. Po odpowiedzi „Dodaj wzmiankę, ale nie zmieniaj opisu” pokazuje propozycję samej wzmianki. Kliknięcie „Zatwierdź” zapisuje wzmiankę. Odrzucenie osobnej propozycji pozostawia szkic bez zmian. Po każdej odpowiedzi panel aktualizuje szacunek kosztu.
 
 ## 7. Prywatne źródła agenta
 

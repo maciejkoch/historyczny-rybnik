@@ -53,10 +53,12 @@ export function creatorConversationSources(messages) {
 export function createCreatorConversations(ai) {
   const store = new InMemorySessionStore();
   const turns = new AsyncLocalStorage();
+  const activeSessions = new Set();
   const agent = ai.defineCustomAgent(
     { name: 'creatorConversation', store },
     async (session, { sendChunk }) => {
       const turn = turns.getStore();
+      const reply = (text) => ({ role: 'model', content: [{ text }] });
       await session.run(async () => {
         try {
           turn.result = await turn.run(session, (chunk) => sendChunk({ modelChunk: chunk }), turn);
@@ -64,18 +66,36 @@ export function createCreatorConversations(ai) {
           turn.error = error;
           throw error;
         }
-        const history = turn.modelMessages ?? session.getMessages();
-        session.setMessages([...history, { role: 'model', content: [{ text: turn.result.text }] }]);
+        const messages = session.getMessages();
+        if (turn.recordHistory) {
+          session.setMessages([...(turn.modelMessages ?? messages), reply(turn.result.text)]);
+        } else {
+          // The local decision was appended as the latest user message by Genkit.
+          session.setMessages(messages.slice(0, -1));
+        }
         session.updateCustom(() => ({ pendingApproval: turn.pendingApproval }));
       });
-      return { message: session.getMessages().at(-1) };
+      return { message: reply(turn.result.text) };
     },
   );
 
-  return async ({ owner, id, conversationId, message, signal, send, run }) => {
+  return async ({
+    owner,
+    id,
+    conversationId,
+    message,
+    signal,
+    send,
+    run,
+    recordHistory = true,
+  }) => {
     const currentId = conversationId ?? randomUUID();
-    const chat = agent.chat({ sessionId: JSON.stringify([owner, id, currentId]) });
-    const turn = { run };
+    const sessionId = JSON.stringify([owner, id, currentId]);
+    if (activeSessions.has(sessionId))
+      throw new HttpsError('aborted', 'Ta rozmowa jest już przetwarzana.');
+    const chat = agent.chat({ sessionId });
+    const turn = { run, recordHistory };
+    activeSessions.add(sessionId);
     try {
       await turns.run(turn, async () => {
         const stream = chat.sendStream(message, { abortSignal: signal });
@@ -94,6 +114,8 @@ export function createCreatorConversations(ai) {
       });
     } catch (error) {
       throw turn.error ?? error;
+    } finally {
+      activeSessions.delete(sessionId);
     }
     if (!turn.result) throw new HttpsError('unavailable', 'AI nie ukończyło odpowiedzi.');
     return { ...turn.result, conversationId: currentId };
