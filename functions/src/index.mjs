@@ -106,6 +106,7 @@ export const placesDevCreatorAi = onCall(
       (event) => request.acceptsStreaming && response.sendChunk(event),
       response.signal,
       (id) => openCreatorSources(db, sourceBucket, id),
+      getStorage().bucket('historyczny-rybnik-dev-files'),
     );
   },
 );

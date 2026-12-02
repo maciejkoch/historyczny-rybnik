@@ -44,7 +44,7 @@ Historia rozmowy jest zachowana w bieżącej sesji edycji, lecz nie jest trwale 
 
 Prywatne źródła pozostają przypisane do miejsca przy kolejnym otwarciu edytora, publikacji i przywróceniu wersji. Lista pod rozmową pokazuje pliki i stan przesyłania oraz umożliwia ponowienie operacji i usuwanie. Usunięcie nowego szkicu usuwa jego źródła.
 
-AI może przeanalizować wielostronicowy PDF, wybrać właściwą stronę i przygotować pełny skan z ramką wokół właściwego fragmentu. Jeżeli wynika to z polecenia lub kontekstu, dodaje materiał i wiąże go z właściwą wzmianką. Administrator ocenia rezultat. W formularzu nie rysuje ręcznie ramki.
+AI może przeanalizować wielostronicowy PDF i wybrać właściwą stronę. Może dodać całą stronę albo zaznaczyć fragment ramką zgodnie ze wspólnymi zasadami edycji szkicu. Jeżeli wynika to z polecenia lub kontekstu, wiąże materiał z właściwą wzmianką. Administrator ocenia gotowy materiał w karcie szkicu po zapisie. W formularzu nie rysuje ręcznie ramki.
 
 ### Praca AI i zatwierdzanie zmian
 

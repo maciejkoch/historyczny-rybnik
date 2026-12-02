@@ -8,6 +8,7 @@ Plan funkcji, nie opis aktualnie dostępnej aplikacji. Wymagania są punktem odn
 - [Wymagania funkcjonalne](wymagania.md) — zakres MVP, scenariusze i kryteria odbioru.
 - [Podział prac](podzial-zadan.md) — jedenaście etapów, w tym końcowy przegląd architektury, kosztu i skuteczności agenta.
 - [Plan fazy 1](plan-fazy-1.md) — lista miejsc, szkice i układ edytora oraz lokalny odbiór na bazie dev.
+- [Plan techniczny fazy 8](plan-fazy-8.md) — dodawanie strony PDF jako materiału, opcjonalna ramka i powiązanie ze wzmianką.
 - [Projekt edytora](mocki/projekt-edytora.html) — nowszy podgląd desktopowego edytora z pełnym modelem miejsca.
 - [Układ roboczy](mocki/uklad-roboczy.html) — wcześniejszy szkic listy i edytora; zawiera nieaktualny przycisk ręcznego zaznaczania wycinka. Uzgodnione wymagania przewidują zaznaczanie przez AI.
 

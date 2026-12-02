@@ -216,7 +216,7 @@ export async function readCreatorAiDraft(db, id) {
   return { data: draftDto(draft).data, existingPlace: place.exists };
 }
 
-export async function patchCreatorAiDraft(db, id, patch, expectedDraft, signal) {
+export async function patchCreatorAiDraft(db, id, patch, expectedDraft, signal, attachment) {
   return writeDraft(db, id, (current) => {
     signal.throwIfAborted();
     const previous = data(current.data());
@@ -238,7 +238,27 @@ export async function patchCreatorAiDraft(db, id, patch, expectedDraft, signal) 
       )
         throw new HttpsError('invalid-argument', 'Use an existing draft material');
     }
-    return validate(draftDataSchema, { ...previous, ...patch });
+    const updated = { ...previous, ...patch };
+    if (attachment) {
+      const { material, mentionId } = attachment;
+      const { materialId } = material;
+      const materials = updated.materials ?? [];
+      if (!materials.some((entry) => entry.materialId === materialId))
+        updated.materials = [...materials, material];
+      if (mentionId) {
+        if (!updated.mentions?.some((mention) => mention.id === mentionId))
+          throw new HttpsError('invalid-argument', 'Mention unavailable for material');
+        updated.mentions = updated.mentions.map((mention) =>
+          mention.id === mentionId
+            ? {
+                ...mention,
+                materialIds: [...new Set([...(mention.materialIds ?? []), materialId])],
+              }
+            : mention,
+        );
+      }
+    }
+    return validate(draftDataSchema, updated);
   });
 }
 

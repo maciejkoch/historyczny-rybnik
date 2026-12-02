@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { Timestamp } from 'firebase-admin/firestore';
 import { genkitPlugin } from 'genkit/plugin';
 import { createCreatorAi } from '../src/creator-ai.mjs';
+import { sourcePdf } from './fixtures/source-pdf.mjs';
 
 const draft = { name: 'Miejsce', description: 'Dotychczasowy opis' };
 const patch = { description: 'Proponowany opis', historicalAddress: 'Rynek' };
 
-function setup(initial, existingPlace = false) {
+function setup(initial, existingPlace = false, scan) {
   const modelInputs = [];
   const modelPlugin = () =>
     genkitPlugin('vertexai', async (ai) => {
@@ -20,8 +22,24 @@ function setup(initial, existingPlace = false) {
           message: { role: 'model', content },
         });
         const text = (value) => respond([{ text: value }]);
-        const edit = (input) =>
-          respond([{ toolRequest: { name: 'editDraft', ref: 'edit', input } }]);
+        const tool = (name, input) => respond([{ toolRequest: { name, ref: name, input } }]);
+        const edit = (input) => tool('editDraft', input);
+
+        if (scan) {
+          if (latest.role === 'tool') {
+            const result = latest.content[0].toolResponse;
+            assert.equal(result.output.ok, true, result.output.error);
+            if (result.name === 'generateScanImage')
+              return edit({
+                attachMaterial: { materialId: result.output.materialId, mentionId: 'wzmianka' },
+                mentions: [{ id: 'wzmianka', title: 'Gazeta' }],
+              });
+            return text('Zapisano materiał.');
+          }
+          if (latest.content[0].text === 'Możesz już dodać materiał ze strony drugiej.')
+            return tool('generateScanImage', scan);
+          return text('Czy dodać stronę 2 do wzmianki?');
+        }
 
         if (latest.role === 'tool') return text('Zapisano zmiany.');
         switch (latest.content[0].text) {
@@ -63,6 +81,22 @@ function setup(initial, existingPlace = false) {
       }),
   };
   const events = [];
+  const files = new Map();
+  const bucket = {
+    file: (path) => ({
+      save: async (bytes) => files.set(path, bytes),
+      getMetadata: async () => [{ generation: '1' }],
+      delete: async () => files.delete(path),
+    }),
+  };
+  const openSources = () => ({
+    read: async (id, validate) => {
+      assert.equal(id, scan.sourceId);
+      const metadata = { mimeType: 'application/pdf', pages: 2, name: 'Gazeta.pdf' };
+      assert.equal(validate(metadata), undefined);
+      return { metadata, bytes: sourcePdf() };
+    },
+  });
   const send = (input, uid = 'test-admin', admin = true) =>
     chat(
       db,
@@ -72,12 +106,16 @@ function setup(initial, existingPlace = false) {
         data: { id: 'test-draft', ...input },
       },
       (event) => events.push(event),
+      undefined,
+      scan && openSources,
+      scan && bucket,
     );
   return {
     send,
     writes,
     modelInputs,
     events,
+    files,
   };
 }
 
@@ -147,4 +185,23 @@ test('decisions are ordinary chat messages and the authenticated API rejects leg
     { code: 'invalid-argument' },
   );
   assert.deepEqual(writes, []);
+});
+
+test('ordinary conversational approval adds a generated scan and its mention in one draft write', async () => {
+  for (const box of [undefined, { left: 100, top: 100, right: 700, bottom: 700 }]) {
+    const scan = { sourceId: randomUUID(), page: 2, ...(box && { box }) };
+    const { send, files, writes, events } = setup(draft, false, scan);
+    const { conversationId } = await send({ message: 'Dodaj stronę 2 do wzmianki.' });
+    assert.equal(files.size, 0);
+    assert.equal(writes.length, 0);
+    await send({ conversationId, message: 'Możesz już dodać materiał ze strony drugiej.' });
+    assert.equal(files.size, 2);
+    assert.equal(writes.length, 1);
+    const saved = events.find(({ type }) => type === 'saved').data;
+    const [material] = saved.materials;
+    assert.equal(material.source, 'Gazeta.pdf, s. 2');
+    assert.deepEqual(saved.mentions[0].materialIds, [material.materialId]);
+    assert.ok(files.has(material.storagePath));
+    assert.ok(files.has(material.thumbnailPath));
+  }
 });

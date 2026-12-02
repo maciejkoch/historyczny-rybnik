@@ -145,6 +145,7 @@ for (const [name, handler] of Object.entries(handlers)) {
             (event) => streaming && send({ message: event }),
             controller.signal,
             (id) => openCreatorSources(db, sourceBucket, id),
+            bucket,
           );
           if (res.destroyed) return;
           if (streaming) {

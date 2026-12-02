@@ -1,11 +1,11 @@
-export function sourcePdf(text = 'Synthetic archive 1932') {
+export function sourcePdf(text = 'Synthetic archive 1932', secondPageAttributes = '') {
   const first = `BT /F1 20 Tf 30 200 Td (${text}) Tj ET`;
   const second = '0 0 0 rg 30 30 100 100 re f';
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 7 0 R >> >> /Contents 5 0 R >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << >> /Contents 6 0 R >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << >> /Contents 6 0 R ${secondPageAttributes} >>`,
     `<< /Length ${first.length} >>\nstream\n${first}\nendstream`,
     `<< /Length ${second.length} >>\nstream\n${second}\nendstream`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',

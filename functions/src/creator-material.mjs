@@ -8,6 +8,34 @@ import { requireApp } from './service.mjs';
 const maxBytes = 8 * 1024 * 1024;
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 
+export async function encodeCreatorMaterial(source) {
+  const { data: image, info } = await source
+    .webp({ quality: 90 })
+    .toBuffer({ resolveWithObject: true });
+  const thumbnail = await sharp(image)
+    .resize({ width: 400, height: 400, fit: 'inside', withoutEnlargement: true })
+    .webp({ quality: 80 })
+    .toBuffer();
+  return { image, thumbnail, info };
+}
+
+export function creatorMaterialFiles({ image, thumbnail, info }, materialId, source = null) {
+  return {
+    materialId,
+    storagePath: `public/materials/${materialId}/image.webp`,
+    thumbnailPath: `public/materials/${materialId}/thumbnail.webp`,
+    width: info.width,
+    height: info.height,
+    sha256: hash(image),
+    thumbnailSha256: hash(thumbnail),
+    date: null,
+    alt: '',
+    source,
+    sourceUrl: null,
+    isPrimary: false,
+  };
+}
+
 export async function uploadCreatorMaterial(db, bucket, request, local = false) {
   if (!local) requireApp(request);
   requireCreatorIdentity(request);
@@ -33,48 +61,24 @@ export async function uploadCreatorMaterial(db, bucket, request, local = false) 
     const meta = await source.metadata();
     if (!['jpeg', 'png', 'webp'].includes(meta.format) || (meta.pages ?? 1) !== 1)
       throw new Error('Unsupported image');
-    ({ data: image, info } = await source
-      .rotate()
-      .webp({ quality: 90 })
-      .toBuffer({ resolveWithObject: true }));
-    thumbnail = await sharp(image)
-      .resize({ width: 400, height: 400, fit: 'inside', withoutEnlargement: true })
-      .webp({ quality: 80 })
-      .toBuffer();
+    ({ image, thumbnail, info } = await encodeCreatorMaterial(source.rotate()));
   } catch {
     throw new HttpsError('invalid-argument', 'Unsupported or invalid image');
   }
   const materialId = randomUUID();
-  const storagePath = `public/materials/${materialId}/image.webp`;
-  const thumbnailPath = `public/materials/${materialId}/thumbnail.webp`;
+  const material = creatorMaterialFiles({ image, thumbnail, info }, materialId);
+  const { storagePath, thumbnailPath } = material;
   await Promise.all([
-    bucket
-      .file(storagePath)
-      .save(image, {
-        resumable: false,
-        contentType: 'image/webp',
-        preconditionOpts: { ifGenerationMatch: 0 },
-      }),
-    bucket
-      .file(thumbnailPath)
-      .save(thumbnail, {
-        resumable: false,
-        contentType: 'image/webp',
-        preconditionOpts: { ifGenerationMatch: 0 },
-      }),
+    bucket.file(storagePath).save(image, {
+      resumable: false,
+      contentType: 'image/webp',
+      preconditionOpts: { ifGenerationMatch: 0 },
+    }),
+    bucket.file(thumbnailPath).save(thumbnail, {
+      resumable: false,
+      contentType: 'image/webp',
+      preconditionOpts: { ifGenerationMatch: 0 },
+    }),
   ]);
-  return {
-    materialId,
-    storagePath,
-    thumbnailPath,
-    width: info.width,
-    height: info.height,
-    sha256: hash(image),
-    thumbnailSha256: hash(thumbnail),
-    date: null,
-    alt: '',
-    source: null,
-    sourceUrl: null,
-    isPrimary: false,
-  };
+  return material;
 }
