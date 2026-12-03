@@ -29,6 +29,8 @@ export class PanelLayout {
   readonly side = input<'left' | 'right'>('left');
   readonly split = input(false);
   readonly equalThirds = input(false);
+  readonly widthLimit = input<number>();
+  readonly collapseOnSmallScreens = input(false);
   readonly preferenceKey = input<string>();
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly destroyRef = inject(DestroyRef);
@@ -44,19 +46,26 @@ export class PanelLayout {
   readonly maxWidth = computed(() =>
     Math.max(
       MIN_WIDTH,
-      Math.min(
-        Math.floor(this.viewportWidth() * 0.6),
-        this.split() ? Math.floor((this.viewportWidth() - 336) / 2) : this.viewportWidth() - 328,
+      this.widthLimit() ??
+        Math.min(
+          Math.floor(this.viewportWidth() * 0.6),
+          this.split() ? Math.floor((this.viewportWidth() - 336) / 2) : this.viewportWidth() - 328,
+        ),
+    ),
+  );
+  readonly requestedWidth = computed(() =>
+    Math.max(
+      MIN_WIDTH,
+      Math.round(
+        this.preferredWidth() ??
+          (this.equalThirds() ? (this.containerWidth() - 16) / 3 : DEFAULT_WIDTH),
       ),
     ),
   );
-  readonly expandedWidth = computed(() =>
-    this.clamp(
-      this.preferredWidth() ??
-        (this.equalThirds() ? (this.containerWidth() - 16) / 3 : DEFAULT_WIDTH),
-    ),
+  readonly expandedWidth = computed(() => this.clamp(this.requestedWidth()));
+  readonly isCollapsed = computed(
+    () => (this.desktop() || this.collapseOnSmallScreens()) && this.collapsed(),
   );
-  readonly isCollapsed = computed(() => this.desktop() && this.collapsed());
   readonly panelWidth = computed(() => (this.isCollapsed() ? 56 : this.expandedWidth()));
   private drag?: {
     pointerId: number;
@@ -87,7 +96,7 @@ export class PanelLayout {
             typeof saved.width === 'number' &&
             Number.isFinite(saved.width) &&
             saved.width >= MIN_WIDTH &&
-            saved.width <= 5000
+            (this.widthLimit() !== undefined || saved.width <= 5000)
           )
             this.preferredWidth.set(saved.width);
           if (typeof saved.collapsed === 'boolean') this.collapsed.set(saved.collapsed);
@@ -102,7 +111,7 @@ export class PanelLayout {
   }
 
   toggle(): void {
-    if (!this.desktop()) return;
+    if (!this.desktop() && !this.collapseOnSmallScreens()) return;
     this.finishResize(true);
     this.collapsed.update((value) => !value);
     this.save();
@@ -207,9 +216,10 @@ export class PanelLayout {
 
   private save(): void {
     try {
+      const width = this.collapseOnSmallScreens() ? this.preferredWidth() : this.expandedWidth();
       this.consent.writePreference(
         this.storageKey(),
-        JSON.stringify({ width: this.expandedWidth(), collapsed: this.collapsed() }),
+        JSON.stringify({ width, collapsed: this.collapsed() }),
       );
     } catch {
       /* The controls remain usable when persistent storage is unavailable. */

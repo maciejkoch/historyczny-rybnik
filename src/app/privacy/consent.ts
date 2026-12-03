@@ -14,6 +14,7 @@ const PREFERENCES = [
   'historyczny-rybnik.panel.v1',
   'historyczny-rybnik.details-panel.v1',
   'historyczny-rybnik.creator-ai.v1',
+  'historyczny-rybnik.creator-edit.v1',
   'historyczny-rybnik.creator-preview.v1',
   'historyczny-rybnik.layers.v1',
 ];

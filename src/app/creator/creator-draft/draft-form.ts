@@ -42,7 +42,6 @@ function storePeriod(value: string): string | null {
     }
   `,
   template: `
-    <h2 class="text-xl font-semibold">Edycja ręczna</h2>
     <details class="collapse collapse-arrow mt-2" open>
       <summary class="collapse-title min-h-0 px-0 py-3 text-lg font-semibold">
         Informacje główne

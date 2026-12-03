@@ -8,10 +8,11 @@ import {
   ElementRef,
   effect,
   inject,
+  Injector,
   signal,
   viewChild,
 } from '@angular/core';
-import { DecimalPipe } from '@angular/common';
+import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { Marked } from 'marked';
 import type { z } from 'zod';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -34,6 +35,8 @@ import {
 } from '../../../../functions/src/contracts/creator-ai.mjs';
 
 type SourceEvent = z.infer<typeof aiSourceEventSchema>;
+
+const SEPARATOR_WIDTH = 8;
 
 type ChatMessage =
   | { role: 'user'; text: string }
@@ -79,6 +82,7 @@ function renderChatMarkdown(text: string): string {
     ConfirmDialog,
     PlaceDetailsPanel,
     DecimalPipe,
+    NgTemplateOutlet,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
@@ -105,6 +109,23 @@ function renderChatMarkdown(text: string): string {
     .creator-separator:focus-visible {
       outline: 1px solid var(--color-primary);
       outline-offset: -1px;
+    }
+    @media (width < 1100px) {
+      .creator-separator {
+        display: none;
+      }
+      .creator-panel:not(.panel-collapsed) {
+        height: 70dvh;
+      }
+    }
+    @media (width >= 1100px) {
+      .creator-panel-fill {
+        flex-grow: 1;
+      }
+      .creator-panel-center {
+        flex: 1;
+        min-width: 280px;
+      }
     }
   `,
   template: ` <header appPortalHeader></header>
@@ -218,262 +239,376 @@ function renderChatMarkdown(text: string): string {
       } @else {
         <p id="creator-resize-help" class="sr-only">
           Przeciągnij krawędź panelu. Strzałki lewo i prawo przesuwają krawędź; Shift przyspiesza
-          zmianę, Home i End ustawiają skrajne szerokości.
+          zmianę, Home ustawia minimum, a End maksimum dostępne w bieżącym układzie.
         </p>
-        <div class="mt-5 flex min-h-0 flex-1 overflow-x-auto">
+        <ng-template #panelHeader let-id="id" let-title="title" let-layout="layout">
+          <div
+            class="flex shrink-0 items-center gap-1 bg-base-100 py-2"
+            [class.justify-center]="layout.isCollapsed()"
+            [class.border-b]="!layout.isCollapsed()"
+            [class.border-base-300]="!layout.isCollapsed()"
+            [class.px-4]="!layout.isCollapsed() && id !== 'creator-preview'"
+            [class.px-2]="!layout.isCollapsed() && id === 'creator-preview'"
+          >
+            <h2
+              class="min-w-0 truncate text-xl font-semibold"
+              [class.sr-only]="layout.isCollapsed()"
+            >
+              {{ title }}
+            </h2>
+            <div class="flex shrink-0 items-center gap-1" [class.ml-auto]="!layout.isCollapsed()">
+              @if (id === 'creator-preview' && !layout.isCollapsed()) {
+                <div class="join" role="group" aria-label="Wersja podglądu">
+                  <button
+                    type="button"
+                    class="btn btn-sm join-item px-2"
+                    [class.btn-primary]="previewMode() === 'draft'"
+                    [attr.aria-pressed]="previewMode() === 'draft'"
+                    (click)="showDraft()"
+                  >
+                    Szkic
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-sm join-item px-2"
+                    [class.btn-primary]="previewMode() === 'published'"
+                    [attr.aria-pressed]="previewMode() === 'published'"
+                    [disabled]="!published() || previewLoading()"
+                    [attr.title]="published() ? null : 'Miejsce nie jest opublikowane'"
+                    (click)="showPublished()"
+                  >
+                    Opublikowane
+                  </button>
+                </div>
+              }
+              <button
+                #toggleButton
+                type="button"
+                class="btn btn-ghost btn-square btn-sm"
+                data-panel-toggle
+                [attr.aria-controls]="id + '-body'"
+                [attr.aria-expanded]="!layout.isCollapsed()"
+                [attr.aria-label]="
+                  (layout.isCollapsed() ? 'Otwórz panel: ' : 'Zamknij panel: ') + title
+                "
+                [title]="(layout.isCollapsed() ? 'Otwórz panel: ' : 'Zamknij panel: ') + title"
+                (click)="togglePanel(layout, toggleButton)"
+              >
+                <svg
+                  class="size-5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  @if (!layout.isCollapsed()) {
+                    <path d="m6 6 12 12M18 6 6 18" />
+                  } @else if (id === 'creator-ai') {
+                    <path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8l-5 4V7a2 2 0 0 1 2-2Z" />
+                    <path d="M8 11h.01M12 11h.01M16 11h.01" stroke-width="2.5" />
+                  } @else if (id === 'creator-edit') {
+                    <path d="m14 6 4 4M4 20l5-1 11-11a2.8 2.8 0 0 0-4-4L5 15l-1 5Z" />
+                  } @else {
+                    <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" />
+                    <circle cx="12" cy="12" r="3" />
+                  }
+                </svg>
+              </button>
+            </div>
+          </div>
+        </ng-template>
+        <div
+          #panelWorkspace
+          class="mt-5 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto min-[1100px]:flex-row min-[1100px]:gap-0 min-[1100px]:overflow-visible"
+        >
           <section
             id="creator-ai"
             appPanelLayout
             #aiLayout="panelLayout"
-            [split]="true"
+            [widthLimit]="panelLimits().ai"
             [equalThirds]="true"
+            [collapseOnSmallScreens]="true"
             preferenceKey="historyczny-rybnik.creator-ai.v1"
-            class="flex min-h-0 min-w-0 shrink-0 flex-col overflow-hidden rounded-box border border-base-300 bg-base-100"
-            style="width: var(--panel-width)"
+            class="creator-panel flex min-h-0 w-full shrink-0 flex-col overflow-hidden rounded-box border border-base-300 bg-base-100 min-[1100px]:w-(--panel-width)"
+            [class.self-start]="aiLayout.isCollapsed()"
+            [class.creator-panel-fill]="
+              !aiLayout.isCollapsed() && editLayout.isCollapsed() && previewLayout.isCollapsed()
+            "
+            [style.width]="aiLayout.isCollapsed() ? 'var(--panel-width)' : null"
           >
-            <h2 class="shrink-0 px-4 pt-4 text-xl font-semibold">AI</h2>
+            <ng-container
+              *ngTemplateOutlet="
+                panelHeader;
+                context: { id: 'creator-ai', title: 'AI', layout: aiLayout }
+              "
+            />
             <div
-              #chatScroll
-              role="log"
-              aria-label="Rozmowa z AI"
-              class="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-4 py-3"
+              id="creator-ai-body"
+              class="flex min-h-0 flex-1 flex-col"
+              [hidden]="aiLayout.isCollapsed()"
             >
-              @for (turn of visibleChatMessages(); track $index) {
-                @if (turn.role === 'user') {
-                  <div class="chat chat-end">
-                    <p class="chat-header mb-1 text-xs font-semibold">Ty</p>
-                    <div
-                      class="chat-bubble chat-bubble-primary [overflow-wrap:anywhere] [&_a]:underline"
-                      [innerHTML]="renderUserMessage(turn.text)"
-                    ></div>
-                  </div>
-                } @else {
-                  <div class="chat chat-start">
-                    <p class="chat-header mb-1 text-xs font-semibold">AI</p>
-                    <div class="chat-bubble bg-base-200 text-base-content">
+              <div
+                #chatScroll
+                role="log"
+                aria-label="Rozmowa z AI"
+                class="min-h-0 flex-1 space-y-2 overflow-y-auto min-[1100px]:overscroll-contain px-4 py-3"
+              >
+                @for (turn of visibleChatMessages(); track $index) {
+                  @if (turn.role === 'user') {
+                    <div class="chat chat-end">
+                      <p class="chat-header mb-1 text-xs font-semibold">Ty</p>
                       <div
-                        class="space-y-2 [overflow-wrap:anywhere] [&_a]:underline [&_code]:rounded [&_code]:bg-base-300 [&_code]:px-1 [&_li]:my-1 [&_ol]:list-decimal [&_ol]:ps-5 [&_pre]:whitespace-pre-wrap [&_ul]:list-disc [&_ul]:ps-5"
-                        [innerHTML]="turn.html"
+                        class="chat-bubble chat-bubble-primary [overflow-wrap:anywhere] [&_a]:underline"
+                        [innerHTML]="renderUserMessage(turn.text)"
                       ></div>
-                      @if (turn.saved) {
-                        <p class="mt-2 text-sm font-semibold">Zapisano zmiany w szkicu.</p>
-                      }
-                      @if (turn.sources.length) {
-                        <details class="mt-2 text-xs">
-                          <summary class="cursor-pointer">Odczyt źródeł</summary>
-                          <ul class="mt-1 list-disc space-y-1 ps-4">
-                            @for (event of turn.sources; track $index) {
-                              <li>
-                                {{ event.text }}
-                                @if (event.usage; as usage) {
-                                  <p>
-                                    Czas analizy {{ usage.elapsedMs / 1000 | number: '1.1-2' }} s
-                                    @if (usage.inputTokens !== null) {
-                                      · Tokeny z cache {{ usage.cachedInputTokens | number }} z
-                                      {{ usage.inputTokens | number }} wejściowych
-                                    }
-                                    @if (usage.costUsd !== null) {
-                                      · Szacunek analizy {{ usage.costUsd | number: '1.0-6' }} USD
-                                    }
-                                  </p>
-                                }
-                              </li>
-                            }
-                          </ul>
-                        </details>
-                      }
-                      <p class="mt-2 text-xs">
-                        Szacunek odpowiedzi: {{ turn.costUsd | number: '1.0-6' }} USD
-                        @if (!turn.costComplete) {
-                          (niepełne dane)
-                        }
-                      </p>
-                      @if (turn.searchQueries === null) {
-                        <p class="text-xs">Google Search · brak danych o liczbie zapytań</p>
-                      } @else if (turn.searchQueries) {
-                        <p class="text-xs">
-                          Zapytania Google: {{ turn.searchQueries }} · po wyczerpaniu limitu
-                          {{ turn.searchQueries * webSearchQueryRate | number: '1.3-3' }} USD
-                        </p>
-                      }
                     </div>
-                  </div>
-                }
-              }
-              @for (event of chatSources(); track $index) {
-                <p class="text-sm [overflow-wrap:anywhere]">{{ event.text }}</p>
-              }
-              @if (streamedChatText()) {
-                <p
-                  class="chat-bubble chat-bubble-neutral whitespace-pre-wrap [overflow-wrap:anywhere]"
-                >
-                  {{ streamedChatText() }}
-                </p>
-              }
-              @if (chatProgress()) {
-                <p class="text-sm" role="status">{{ chatProgress() }}</p>
-              }
-              @if (chatError()) {
-                <p
-                  class="rounded-box bg-error px-3 py-2 text-sm font-medium text-error-content"
-                  role="alert"
-                >
-                  {{ chatError() }}
-                </p>
-              }
-            </div>
-            <app-creator-sources [draftId]="draft()!.id" [blocked]="busy()" />
-            <div class="shrink-0 space-y-2 border-t border-base-300 bg-base-100 p-3">
-              <label class="flex w-fit cursor-pointer items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  class="checkbox checkbox-sm checkbox-primary"
-                  [checked]="chatWebSearch()"
-                  [disabled]="chatBlocked()"
-                  [attr.aria-describedby]="chatWebSearch() ? 'creator-search-help' : null"
-                  (change)="chatWebSearch.set($any($event.target).checked)"
-                />
-                Szukaj w internecie
-              </label>
-              @if (chatWebSearch()) {
-                <p id="creator-search-help" class="text-xs">
-                  Podaj w wiadomości publiczny temat do wyszukania w Google.
-                </p>
-              }
-              <form class="flex items-end gap-2" (submit)="$event.preventDefault(); sendAi()">
-                <textarea
-                  class="textarea min-w-0 flex-1 resize-none"
-                  rows="2"
-                  aria-label="Polecenie dla AI"
-                  placeholder="Napisz do AI…"
-                  [value]="chatInput()"
-                  [maxLength]="chatMessageLimit"
-                  [readOnly]="chatBlocked()"
-                  (input)="chatInput.set($any($event.target).value)"
-                  (keydown)="onChatKeydown($event)"
-                ></textarea>
-                <button
-                  type="submit"
-                  class="btn btn-primary btn-sm"
-                  [disabled]="chatBlocked() || !chatInput().trim()"
-                >
-                  Wyślij
-                </button>
-              </form>
-              @if (chatHasCost()) {
-                <p class="text-xs">
-                  Szacunek rozmowy: {{ chatCost() | number: '1.0-6' }} USD
-                  @if (!chatCostComplete()) {
-                    (niepełne dane)
+                  } @else {
+                    <div class="chat chat-start">
+                      <p class="chat-header mb-1 text-xs font-semibold">AI</p>
+                      <div class="chat-bubble bg-base-200 text-base-content">
+                        <div
+                          class="space-y-2 [overflow-wrap:anywhere] [&_a]:underline [&_code]:rounded [&_code]:bg-base-300 [&_code]:px-1 [&_li]:my-1 [&_ol]:list-decimal [&_ol]:ps-5 [&_pre]:whitespace-pre-wrap [&_ul]:list-disc [&_ul]:ps-5"
+                          [innerHTML]="turn.html"
+                        ></div>
+                        @if (turn.saved) {
+                          <p class="mt-2 text-sm font-semibold">Zapisano zmiany w szkicu.</p>
+                        }
+                        @if (turn.sources.length) {
+                          <details class="mt-2 text-xs">
+                            <summary class="cursor-pointer">Odczyt źródeł</summary>
+                            <ul class="mt-1 list-disc space-y-1 ps-4">
+                              @for (event of turn.sources; track $index) {
+                                <li>
+                                  {{ event.text }}
+                                  @if (event.usage; as usage) {
+                                    <p>
+                                      Czas analizy {{ usage.elapsedMs / 1000 | number: '1.1-2' }} s
+                                      @if (usage.inputTokens !== null) {
+                                        · Tokeny z cache {{ usage.cachedInputTokens | number }} z
+                                        {{ usage.inputTokens | number }} wejściowych
+                                      }
+                                      @if (usage.costUsd !== null) {
+                                        · Szacunek analizy {{ usage.costUsd | number: '1.0-6' }} USD
+                                      }
+                                    </p>
+                                  }
+                                </li>
+                              }
+                            </ul>
+                          </details>
+                        }
+                        <p class="mt-2 text-xs">
+                          Szacunek odpowiedzi: {{ turn.costUsd | number: '1.0-6' }} USD
+                          @if (!turn.costComplete) {
+                            (niepełne dane)
+                          }
+                        </p>
+                        @if (turn.searchQueries === null) {
+                          <p class="text-xs">Google Search · brak danych o liczbie zapytań</p>
+                        } @else if (turn.searchQueries) {
+                          <p class="text-xs">
+                            Zapytania Google: {{ turn.searchQueries }} · po wyczerpaniu limitu
+                            {{ turn.searchQueries * webSearchQueryRate | number: '1.3-3' }} USD
+                          </p>
+                        }
+                      </div>
+                    </div>
                   }
-                </p>
+                }
+                @for (event of chatSources(); track $index) {
+                  <p class="text-sm [overflow-wrap:anywhere]">{{ event.text }}</p>
+                }
+                @if (streamedChatText()) {
+                  <p
+                    class="chat-bubble chat-bubble-neutral whitespace-pre-wrap [overflow-wrap:anywhere]"
+                  >
+                    {{ streamedChatText() }}
+                  </p>
+                }
+                @if (chatProgress()) {
+                  <p class="text-sm" role="status">{{ chatProgress() }}</p>
+                }
+                @if (chatError()) {
+                  <p
+                    class="rounded-box bg-error px-3 py-2 text-sm font-medium text-error-content"
+                    role="alert"
+                  >
+                    {{ chatError() }}
+                  </p>
+                }
+              </div>
+              <app-creator-sources [draftId]="draft()!.id" [blocked]="busy()" />
+              <div class="shrink-0 space-y-2 border-t border-base-300 bg-base-100 p-3">
+                <label class="flex w-fit cursor-pointer items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    class="checkbox checkbox-sm checkbox-primary"
+                    [checked]="chatWebSearch()"
+                    [disabled]="chatBlocked()"
+                    [attr.aria-describedby]="chatWebSearch() ? 'creator-search-help' : null"
+                    (change)="chatWebSearch.set($any($event.target).checked)"
+                  />
+                  Szukaj w internecie
+                </label>
+                @if (chatWebSearch()) {
+                  <p id="creator-search-help" class="text-xs">
+                    Podaj w wiadomości publiczny temat do wyszukania w Google.
+                  </p>
+                }
+                <form class="flex items-end gap-2" (submit)="$event.preventDefault(); sendAi()">
+                  <textarea
+                    class="textarea min-w-0 flex-1 resize-none"
+                    rows="2"
+                    aria-label="Polecenie dla AI"
+                    placeholder="Napisz do AI…"
+                    [value]="chatInput()"
+                    [maxLength]="chatMessageLimit"
+                    [readOnly]="chatBlocked()"
+                    (input)="chatInput.set($any($event.target).value)"
+                    (keydown)="onChatKeydown($event)"
+                  ></textarea>
+                  <button
+                    type="submit"
+                    class="btn btn-primary btn-sm"
+                    [disabled]="chatBlocked() || !chatInput().trim()"
+                  >
+                    Wyślij
+                  </button>
+                </form>
+                @if (chatHasCost()) {
+                  <p class="text-xs">
+                    Szacunek rozmowy: {{ chatCost() | number: '1.0-6' }} USD
+                    @if (!chatCostComplete()) {
+                      (niepełne dane)
+                    }
+                  </p>
+                }
+              </div>
+            </div>
+          </section>
+          @if (
+            !aiLayout.isCollapsed() && (!editLayout.isCollapsed() || !previewLayout.isCollapsed())
+          ) {
+            <div
+              class="creator-separator"
+              role="separator"
+              tabindex="0"
+              aria-orientation="vertical"
+              aria-label="Szerokość panelu AI"
+              aria-controls="creator-ai"
+              [attr.aria-valuemin]="aiLayout.minWidth"
+              [attr.aria-valuemax]="aiLayout.maxWidth()"
+              [attr.aria-valuenow]="aiLayout.expandedWidth()"
+              [attr.aria-valuetext]="aiLayout.expandedWidth() + ' pikseli'"
+              aria-describedby="creator-resize-help"
+              (pointerdown)="aiLayout.startResize($event)"
+              (pointermove)="aiLayout.moveResize($event)"
+              (pointerup)="aiLayout.stopResize($event)"
+              (pointercancel)="aiLayout.stopResize($event, true)"
+              (lostpointercapture)="aiLayout.stopResize($event)"
+              (keydown)="aiLayout.resizeByKeyboard($event)"
+              (dblclick)="aiLayout.resetWidth()"
+            >
+              <span aria-hidden="true"></span>
+            </div>
+          }
+          <section
+            id="creator-edit"
+            appPanelLayout
+            #editLayout="panelLayout"
+            [collapseOnSmallScreens]="true"
+            preferenceKey="historyczny-rybnik.creator-edit.v1"
+            class="creator-panel flex min-h-0 w-full shrink-0 flex-col overflow-hidden rounded-box border border-base-300 bg-base-100 min-[1100px]:w-auto"
+            [class.self-start]="editLayout.isCollapsed()"
+            [class.creator-panel-center]="!editLayout.isCollapsed()"
+            [style.width]="editLayout.isCollapsed() ? 'var(--panel-width)' : null"
+          >
+            <ng-container
+              *ngTemplateOutlet="
+                panelHeader;
+                context: { id: 'creator-edit', title: 'Edycja ręczna', layout: editLayout }
+              "
+            />
+            <div
+              id="creator-edit-body"
+              class="min-h-0 flex-1 overflow-y-auto min-[1100px]:overscroll-contain px-5 pb-5"
+              [hidden]="editLayout.isCollapsed()"
+              [inert]="busy()"
+            >
+              @for (key of [formRevision()]; track key) {
+                <app-draft-form
+                  [initial]="draft()!.data"
+                  [draftId]="draft()!.id"
+                  [publicationIssues]="issues()"
+                />
               }
             </div>
           </section>
-          <div
-            class="creator-separator"
-            role="separator"
-            tabindex="0"
-            aria-orientation="vertical"
-            aria-label="Szerokość panelu AI"
-            aria-controls="creator-ai"
-            [attr.aria-valuemin]="aiLayout.minWidth"
-            [attr.aria-valuemax]="aiLayout.maxWidth()"
-            [attr.aria-valuenow]="aiLayout.expandedWidth()"
-            [attr.aria-valuetext]="aiLayout.expandedWidth() + ' pikseli'"
-            aria-describedby="creator-resize-help"
-            (pointerdown)="aiLayout.startResize($event)"
-            (pointermove)="aiLayout.moveResize($event)"
-            (pointerup)="aiLayout.stopResize($event)"
-            (pointercancel)="aiLayout.stopResize($event, true)"
-            (lostpointercapture)="aiLayout.stopResize($event)"
-            (keydown)="aiLayout.resizeByKeyboard($event)"
-            (dblclick)="aiLayout.resetWidth()"
-          >
-            <span aria-hidden="true"></span>
-          </div>
-          <section
-            [inert]="busy()"
-            class="min-w-[280px] flex-1 overflow-y-auto rounded-box border border-base-300 bg-base-100 p-5"
-          >
-            @for (key of [formRevision()]; track key) {
-              <app-draft-form
-                [initial]="draft()!.data"
-                [draftId]="draft()!.id"
-                [publicationIssues]="issues()"
-              />
-            }
-          </section>
-          <div
-            class="creator-separator"
-            role="separator"
-            tabindex="0"
-            aria-orientation="vertical"
-            aria-label="Szerokość podglądu"
-            aria-controls="creator-preview"
-            [attr.aria-valuemin]="previewLayout.minWidth"
-            [attr.aria-valuemax]="previewLayout.maxWidth()"
-            [attr.aria-valuenow]="previewLayout.expandedWidth()"
-            [attr.aria-valuetext]="previewLayout.expandedWidth() + ' pikseli'"
-            aria-describedby="creator-resize-help"
-            (pointerdown)="previewLayout.startResize($event)"
-            (pointermove)="previewLayout.moveResize($event)"
-            (pointerup)="previewLayout.stopResize($event)"
-            (pointercancel)="previewLayout.stopResize($event, true)"
-            (lostpointercapture)="previewLayout.stopResize($event)"
-            (keydown)="previewLayout.resizeByKeyboard($event)"
-            (dblclick)="previewLayout.resetWidth()"
-          >
-            <span aria-hidden="true"></span>
-          </div>
+          @if (!editLayout.isCollapsed() && !previewLayout.isCollapsed()) {
+            <div
+              class="creator-separator"
+              role="separator"
+              tabindex="0"
+              aria-orientation="vertical"
+              aria-label="Szerokość podglądu"
+              aria-controls="creator-preview"
+              [attr.aria-valuemin]="previewLayout.minWidth"
+              [attr.aria-valuemax]="previewLayout.maxWidth()"
+              [attr.aria-valuenow]="previewLayout.expandedWidth()"
+              [attr.aria-valuetext]="previewLayout.expandedWidth() + ' pikseli'"
+              aria-describedby="creator-resize-help"
+              (pointerdown)="previewLayout.startResize($event)"
+              (pointermove)="previewLayout.moveResize($event)"
+              (pointerup)="previewLayout.stopResize($event)"
+              (pointercancel)="previewLayout.stopResize($event, true)"
+              (lostpointercapture)="previewLayout.stopResize($event)"
+              (keydown)="previewLayout.resizeByKeyboard($event)"
+              (dblclick)="previewLayout.resetWidth()"
+            >
+              <span aria-hidden="true"></span>
+            </div>
+          }
           <section
             id="creator-preview"
             appPanelLayout
             #previewLayout="panelLayout"
             side="right"
-            [split]="true"
+            [widthLimit]="panelLimits().preview"
             [equalThirds]="true"
+            [collapseOnSmallScreens]="true"
             preferenceKey="historyczny-rybnik.creator-preview.v1"
-            class="min-w-0 shrink-0 overflow-y-auto rounded-box border border-base-300 bg-base-100 p-5"
-            style="width: var(--panel-width)"
+            class="creator-panel flex min-h-0 w-full shrink-0 flex-col overflow-hidden rounded-box border border-base-300 bg-base-100 min-[1100px]:w-(--panel-width)"
+            [class.self-start]="previewLayout.isCollapsed()"
+            [class.creator-panel-fill]="!previewLayout.isCollapsed() && editLayout.isCollapsed()"
+            [style.width]="previewLayout.isCollapsed() ? 'var(--panel-width)' : null"
           >
-            <div class="flex flex-wrap items-center gap-3">
-              <h2 class="text-xl font-semibold">Podgląd</h2>
-              <div class="join ml-auto" role="group" aria-label="Wersja podglądu">
-                <button
-                  type="button"
-                  class="btn btn-sm join-item"
-                  [class.btn-primary]="previewMode() === 'draft'"
-                  [attr.aria-pressed]="previewMode() === 'draft'"
-                  (click)="showDraft()"
-                >
-                  Szkic
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-sm join-item"
-                  [class.btn-primary]="previewMode() === 'published'"
-                  [attr.aria-pressed]="previewMode() === 'published'"
-                  [disabled]="!published() || previewLoading()"
-                  [attr.title]="published() ? null : 'Miejsce nie jest opublikowane'"
-                  (click)="showPublished()"
-                >
-                  Opublikowane
-                </button>
-              </div>
-            </div>
-            @if (previewLoading()) {
-              <p role="status">Wczytywanie wersji opublikowanej…</p>
-            }
-            @if (previewError()) {
-              <p role="alert" class="alert alert-error mt-3">
-                Nie udało się pobrać wersji opublikowanej.
-                <button type="button" class="btn btn-sm" (click)="showPublished()">Ponów</button>
-              </p>
-            }
-            <app-place-details-panel
-              [place]="previewMode() === 'draft' ? preview() : publishedPreview()"
+            <ng-container
+              *ngTemplateOutlet="
+                panelHeader;
+                context: { id: 'creator-preview', title: 'Podgląd', layout: previewLayout }
+              "
             />
+            <div
+              id="creator-preview-body"
+              class="min-h-0 flex-1 overflow-y-auto min-[1100px]:overscroll-contain p-5"
+              [hidden]="previewLayout.isCollapsed()"
+            >
+              @if (previewLoading()) {
+                <p role="status">Wczytywanie wersji opublikowanej…</p>
+              }
+              @if (previewError()) {
+                <p role="alert" class="alert alert-error mt-3">
+                  Nie udało się pobrać wersji opublikowanej.
+                  <button type="button" class="btn btn-sm" (click)="showPublished()">Ponów</button>
+                </p>
+              }
+              <app-place-details-panel
+                [place]="previewMode() === 'draft' ? preview() : publishedPreview()"
+              />
+            </div>
           </section>
         </div>
       }
@@ -481,6 +616,48 @@ function renderChatMarkdown(text: string): string {
 })
 export class CreatorDraft {
   readonly creator = inject(Creator);
+  private readonly injector = inject(Injector);
+  private readonly aiLayout = viewChild<PanelLayout>('aiLayout');
+  private readonly editLayout = viewChild<PanelLayout>('editLayout');
+  private readonly previewLayout = viewChild<PanelLayout>('previewLayout');
+  private readonly panelWorkspace = viewChild<ElementRef<HTMLElement>>('panelWorkspace');
+  private readonly workspaceWidth = signal(840);
+  readonly panelLimits = computed(() => {
+    const ai = this.aiLayout();
+    const edit = this.editLayout();
+    const preview = this.previewLayout();
+    if (!ai || !edit || !preview) return { ai: 280, preview: 280 };
+
+    const aiOpen = !ai.isCollapsed();
+    const editOpen = !edit.isCollapsed();
+    const previewOpen = !preview.isCollapsed();
+    const sideSpace =
+      this.workspaceWidth() -
+      (editOpen ? edit.minWidth : edit.panelWidth()) -
+      (aiOpen ? 0 : ai.panelWidth()) -
+      (previewOpen ? 0 : preview.panelWidth()) -
+      (aiOpen && (editOpen || previewOpen) ? SEPARATOR_WIDTH : 0) -
+      (editOpen && previewOpen ? SEPARATOR_WIDTH : 0);
+
+    if (!aiOpen || !previewOpen) return { ai: sideSpace, preview: sideSpace };
+    if (!editOpen) {
+      const aiLimit = sideSpace - preview.minWidth;
+      const aiWidth = Math.max(ai.minWidth, Math.min(aiLimit, ai.requestedWidth()));
+      return { ai: aiLimit, preview: sideSpace - aiWidth };
+    }
+
+    // Fit saved widths to the workspace before calculating how far each handle can move.
+    const previewReserve = Math.min(
+      preview.requestedWidth(),
+      Math.max(preview.minWidth, Math.floor(sideSpace / 2)),
+    );
+    const aiWidth = Math.max(
+      ai.minWidth,
+      Math.min(ai.requestedWidth(), sideSpace - previewReserve),
+    );
+    const previewWidth = Math.min(preview.requestedWidth(), sideSpace - aiWidth);
+    return { ai: sideSpace - previewWidth, preview: sideSpace - aiWidth };
+  });
   private readonly publicPlaces = inject(PublicPlaces);
   readonly previewMode = signal<'draft' | 'published'>('draft');
   readonly previewLoading = signal(false);
@@ -583,6 +760,15 @@ export class CreatorDraft {
       this.chatController?.abort();
     });
     afterNextRender(() => void this.load());
+    effect((onCleanup) => {
+      const workspace = this.panelWorkspace()?.nativeElement;
+      if (!workspace) return;
+      const updateWidth = () => this.workspaceWidth.set(workspace.clientWidth);
+      updateWidth();
+      const observer = new ResizeObserver(updateWidth);
+      observer.observe(workspace);
+      onCleanup(() => observer.disconnect());
+    });
     afterRenderEffect({
       earlyRead: () => {
         this.visibleChatMessages();
@@ -590,6 +776,7 @@ export class CreatorDraft {
         this.streamedChatText();
         this.chatSources();
         this.chatError();
+        if (this.aiLayout()?.isCollapsed()) return;
         const element = this.chatScroll()?.nativeElement;
         return element && { element, bottom: element.scrollHeight };
       },
@@ -604,6 +791,12 @@ export class CreatorDraft {
   }
   renderUserMessage(text: string): string {
     return renderChatMarkdown(text);
+  }
+  togglePanel(layout: PanelLayout, button: HTMLButtonElement): void {
+    layout.toggle();
+    afterNextRender(() => button.scrollIntoView({ block: 'nearest', inline: 'nearest' }), {
+      injector: this.injector,
+    });
   }
   onChatKeydown(event: KeyboardEvent): void {
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
@@ -823,6 +1016,12 @@ export class CreatorDraft {
     return false;
   }
   focusIssue(path: string[]): void {
+    const layout = this.editLayout();
+    if (layout?.isCollapsed()) {
+      layout.expand();
+      afterNextRender(() => this.focusIssue(path), { injector: this.injector });
+      return;
+    }
     const root = document.querySelector('app-draft-form');
     const entry =
       path[1] && /^\d+$/.test(path[1])

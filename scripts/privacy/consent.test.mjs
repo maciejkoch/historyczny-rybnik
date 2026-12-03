@@ -16,7 +16,11 @@ const compiled = ts.transpileModule(readFileSync('src/app/privacy/consent.ts', '
 }).outputText;
 const key = 'historyczny-rybnik.consent.v1';
 const panel = 'historyczny-rybnik.panel.v1';
-const creatorPanels = ['historyczny-rybnik.creator-ai.v1', 'historyczny-rybnik.creator-preview.v1'];
+const creatorPanels = [
+  'historyczny-rybnik.creator-ai.v1',
+  'historyczny-rybnik.creator-edit.v1',
+  'historyczny-rybnik.creator-preview.v1',
+];
 const decision = (preferences, google, savedAt = Date.now()) =>
   JSON.stringify({ version: 1, preferences, google, savedAt });
 function setup({
