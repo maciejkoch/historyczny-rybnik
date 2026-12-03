@@ -359,10 +359,11 @@ function storePeriod(value: string): string | null {
       [destructive]="true"
       (closed)="removeMention($event)"
     />
-    <app-location-editor [initial]="initial().location" />
+    <app-location-editor [initial]="initial().location" [locked]="locked()" />
   `,
 })
 export class DraftForm {
+  readonly locked = input(false);
   readonly initial = input.required<Data>();
   readonly draftId = input.required<string>();
   private readonly creator = inject(Creator);

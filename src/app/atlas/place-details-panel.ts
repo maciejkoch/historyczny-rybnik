@@ -25,6 +25,7 @@ export type PlaceCard = Pick<
 })
 export class PlaceDetailsPanel implements OnDestroy {
   readonly place = input<PlaceCard | null>(null);
+  readonly showEmptyMentions = input(true);
   readonly imageOpened = output<{ url: string; alt: string }>();
   private lightbox: PhotoSwipeLightbox | null = null;
 

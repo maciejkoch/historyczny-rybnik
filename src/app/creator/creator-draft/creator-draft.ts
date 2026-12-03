@@ -38,11 +38,14 @@ type SourceEvent = z.infer<typeof aiSourceEventSchema>;
 
 const SEPARATOR_WIDTH = 8;
 
+type ChatUserMessage = { role: 'user'; text: string; incomplete?: boolean };
+type ChatModelStream = { role: 'model'; text: string; streaming: true };
+
 type ChatMessage =
-  | { role: 'user'; text: string }
+  | ChatUserMessage
   | {
       role: 'model';
-      text: string;
+      streaming?: false;
       html: string;
       costUsd: number;
       costComplete: boolean;
@@ -359,7 +362,12 @@ function renderChatMarkdown(text: string): string {
                 @for (turn of visibleChatMessages(); track $index) {
                   @if (turn.role === 'user') {
                     <div class="chat chat-end">
-                      <p class="chat-header mb-1 text-xs font-semibold">Ty</p>
+                      <p class="chat-header mb-1 text-xs font-semibold">
+                        Ty
+                        @if (turn.incomplete) {
+                          <span class="text-error-content">· Wysyłka nieukończona</span>
+                        }
+                      </p>
                       <div
                         class="chat-bubble chat-bubble-primary [overflow-wrap:anywhere] [&_a]:underline"
                         [innerHTML]="renderUserMessage(turn.text)"
@@ -369,50 +377,58 @@ function renderChatMarkdown(text: string): string {
                     <div class="chat chat-start">
                       <p class="chat-header mb-1 text-xs font-semibold">AI</p>
                       <div class="chat-bubble bg-base-200 text-base-content">
-                        <div
-                          class="space-y-2 [overflow-wrap:anywhere] [&_a]:underline [&_code]:rounded [&_code]:bg-base-300 [&_code]:px-1 [&_li]:my-1 [&_ol]:list-decimal [&_ol]:ps-5 [&_pre]:whitespace-pre-wrap [&_ul]:list-disc [&_ul]:ps-5"
-                          [innerHTML]="turn.html"
-                        ></div>
-                        @if (turn.saved) {
-                          <p class="mt-2 text-sm font-semibold">Zapisano zmiany w szkicu.</p>
-                        }
-                        @if (turn.sources.length) {
-                          <details class="mt-2 text-xs">
-                            <summary class="cursor-pointer">Odczyt źródeł</summary>
-                            <ul class="mt-1 list-disc space-y-1 ps-4">
-                              @for (event of turn.sources; track $index) {
-                                <li>
-                                  {{ event.text }}
-                                  @if (event.usage; as usage) {
-                                    <p>
-                                      Czas analizy {{ usage.elapsedMs / 1000 | number: '1.1-2' }} s
-                                      @if (usage.inputTokens !== null) {
-                                        · Tokeny z cache {{ usage.cachedInputTokens | number }} z
-                                        {{ usage.inputTokens | number }} wejściowych
-                                      }
-                                      @if (usage.costUsd !== null) {
-                                        · Szacunek analizy {{ usage.costUsd | number: '1.0-6' }} USD
-                                      }
-                                    </p>
-                                  }
-                                </li>
-                              }
-                            </ul>
-                          </details>
-                        }
-                        <p class="mt-2 text-xs">
-                          Szacunek odpowiedzi: {{ turn.costUsd | number: '1.0-6' }} USD
-                          @if (!turn.costComplete) {
-                            (niepełne dane)
+                        @if (turn.streaming) {
+                          <div class="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                            {{ turn.text }}
+                          </div>
+                        } @else {
+                          <div
+                            class="space-y-2 [overflow-wrap:anywhere] [&_a]:underline [&_code]:rounded [&_code]:bg-base-300 [&_code]:px-1 [&_li]:my-1 [&_ol]:list-decimal [&_ol]:ps-5 [&_pre]:whitespace-pre-wrap [&_ul]:list-disc [&_ul]:ps-5"
+                            [innerHTML]="turn.html"
+                          ></div>
+                          @if (turn.saved) {
+                            <p class="mt-2 text-sm font-semibold">Zapisano zmiany w szkicu.</p>
                           }
-                        </p>
-                        @if (turn.searchQueries === null) {
-                          <p class="text-xs">Google Search · brak danych o liczbie zapytań</p>
-                        } @else if (turn.searchQueries) {
-                          <p class="text-xs">
-                            Zapytania Google: {{ turn.searchQueries }} · po wyczerpaniu limitu
-                            {{ turn.searchQueries * webSearchQueryRate | number: '1.3-3' }} USD
+                          @if (turn.sources.length) {
+                            <details class="mt-2 text-xs">
+                              <summary class="cursor-pointer">Odczyt źródeł</summary>
+                              <ul class="mt-1 list-disc space-y-1 ps-4">
+                                @for (event of turn.sources; track $index) {
+                                  <li>
+                                    {{ event.text }}
+                                    @if (event.usage; as usage) {
+                                      <p>
+                                        Czas analizy
+                                        {{ usage.elapsedMs / 1000 | number: '1.1-2' }} s
+                                        @if (usage.inputTokens !== null) {
+                                          · Tokeny z cache {{ usage.cachedInputTokens | number }} z
+                                          {{ usage.inputTokens | number }} wejściowych
+                                        }
+                                        @if (usage.costUsd !== null) {
+                                          · Szacunek analizy
+                                          {{ usage.costUsd | number: '1.0-6' }} USD
+                                        }
+                                      </p>
+                                    }
+                                  </li>
+                                }
+                              </ul>
+                            </details>
+                          }
+                          <p class="mt-2 text-xs">
+                            Szacunek odpowiedzi: {{ turn.costUsd | number: '1.0-6' }} USD
+                            @if (!turn.costComplete) {
+                              (niepełne dane)
+                            }
                           </p>
+                          @if (turn.searchQueries === null) {
+                            <p class="text-xs">Google Search · brak danych o liczbie zapytań</p>
+                          } @else if (turn.searchQueries) {
+                            <p class="text-xs">
+                              Zapytania Google: {{ turn.searchQueries }} · po wyczerpaniu limitu
+                              {{ turn.searchQueries * webSearchQueryRate | number: '1.3-3' }} USD
+                            </p>
+                          }
                         }
                       </div>
                     </div>
@@ -420,13 +436,6 @@ function renderChatMarkdown(text: string): string {
                 }
                 @for (event of chatSources(); track $index) {
                   <p class="text-sm [overflow-wrap:anywhere]">{{ event.text }}</p>
-                }
-                @if (streamedChatText()) {
-                  <p
-                    class="chat-bubble chat-bubble-neutral whitespace-pre-wrap [overflow-wrap:anywhere]"
-                  >
-                    {{ streamedChatText() }}
-                  </p>
                 }
                 @if (chatProgress()) {
                   <p class="text-sm" role="status">{{ chatProgress() }}</p>
@@ -447,7 +456,6 @@ function renderChatMarkdown(text: string): string {
                     type="checkbox"
                     class="checkbox checkbox-sm checkbox-primary"
                     [checked]="chatWebSearch()"
-                    [disabled]="chatBlocked()"
                     [attr.aria-describedby]="chatWebSearch() ? 'creator-search-help' : null"
                     (change)="chatWebSearch.set($any($event.target).checked)"
                   />
@@ -460,20 +468,20 @@ function renderChatMarkdown(text: string): string {
                 }
                 <form class="flex items-end gap-2" (submit)="$event.preventDefault(); sendAi()">
                   <textarea
+                    #chatComposer
                     class="textarea min-w-0 flex-1 resize-none"
                     rows="2"
                     aria-label="Polecenie dla AI"
                     placeholder="Napisz do AI…"
                     [value]="chatInput()"
                     [maxLength]="chatMessageLimit"
-                    [readOnly]="chatBlocked()"
                     (input)="chatInput.set($any($event.target).value)"
                     (keydown)="onChatKeydown($event)"
                   ></textarea>
                   <button
                     type="submit"
                     class="btn btn-primary btn-sm"
-                    [disabled]="chatBlocked() || !chatInput().trim()"
+                    [disabled]="chatSendBlocked() || !chatInput().trim()"
                   >
                     Wyślij
                   </button>
@@ -535,16 +543,19 @@ function renderChatMarkdown(text: string): string {
             <div
               id="creator-edit-body"
               class="min-h-0 flex-1 overflow-y-auto min-[1100px]:overscroll-contain px-5 pb-5"
+              tabindex="0"
               [hidden]="editLayout.isCollapsed()"
-              [inert]="busy()"
             >
-              @for (key of [formRevision()]; track key) {
-                <app-draft-form
-                  [initial]="draft()!.data"
-                  [draftId]="draft()!.id"
-                  [publicationIssues]="issues()"
-                />
-              }
+              <fieldset class="min-w-0" [disabled]="busy()">
+                @for (key of [formRevision()]; track key) {
+                  <app-draft-form
+                    [initial]="draft()!.data"
+                    [draftId]="draft()!.id"
+                    [publicationIssues]="issues()"
+                    [locked]="busy()"
+                  />
+                }
+              </fieldset>
             </div>
           </section>
           @if (!editLayout.isCollapsed() && !previewLayout.isCollapsed()) {
@@ -605,9 +616,35 @@ function renderChatMarkdown(text: string): string {
                   <button type="button" class="btn btn-sm" (click)="showPublished()">Ponów</button>
                 </p>
               }
-              <app-place-details-panel
-                [place]="previewMode() === 'draft' ? preview() : publishedPreview()"
-              />
+              @if (previewMode() === 'draft' && !preview()) {
+                <section
+                  class="card rounded-box border border-dashed border-base-300 bg-base-200"
+                  aria-labelledby="creator-empty-preview-title"
+                >
+                  <div class="card-body p-5">
+                    <h3 id="creator-empty-preview-title" class="card-title">Dodaj miejsce</h3>
+                    <p>
+                      Wpisz nazwę w edycji ręcznej albo opisz miejsce w panelu AI. Tutaj zobaczysz
+                      podgląd po zapisaniu szkicu.
+                    </p>
+                    <div class="card-actions">
+                      <button
+                        type="button"
+                        class="btn btn-primary btn-sm"
+                        [disabled]="busy()"
+                        (click)="focusIssue(['name'])"
+                      >
+                        Uzupełnij dane
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              } @else {
+                <app-place-details-panel
+                  [place]="previewMode() === 'draft' ? preview() : publishedPreview()"
+                  [showEmptyMentions]="false"
+                />
+              }
             </div>
           </section>
         </div>
@@ -681,15 +718,21 @@ export class CreatorDraft {
   readonly chatMessageLimit = AI_MESSAGE_LIMIT;
   readonly chatInput = signal('');
   private readonly conversationId = signal<string | undefined>(undefined);
-  readonly streamedChatText = signal('');
+  private readonly streamedChatText = signal('');
   readonly chatWebSearch = signal(false);
   readonly webSearchQueryRate = WEB_SEARCH_QUERY_RATE_USD;
   readonly chatMessages = signal<ChatMessage[]>([]);
-  private readonly pendingChatMessage = signal<ChatMessage | null>(null);
+  private readonly pendingChatMessage = signal<ChatUserMessage | null>(null);
+  private readonly chatComposer = viewChild<ElementRef<HTMLTextAreaElement>>('chatComposer');
   private readonly chatScroll = viewChild<ElementRef<HTMLElement>>('chatScroll');
-  readonly visibleChatMessages = computed(() => {
+  readonly visibleChatMessages = computed<(ChatMessage | ChatModelStream)[]>(() => {
+    const messages = this.chatMessages();
     const pending = this.pendingChatMessage();
-    return pending ? [...this.chatMessages(), pending] : this.chatMessages();
+    if (!pending) return messages;
+    const text = this.streamedChatText();
+    return text
+      ? [...messages, pending, { role: 'model', text, streaming: true }]
+      : [...messages, pending];
   });
   readonly chatError = signal('');
   readonly chatProgress = signal('');
@@ -705,9 +748,10 @@ export class CreatorDraft {
   readonly chatCostComplete = computed(() =>
     this.chatMessages().every((turn) => turn.role === 'user' || turn.costComplete),
   );
-  readonly chatBlocked = computed(
+  readonly chatSendBlocked = computed(
     () =>
       this.busy() ||
+      !!this.sourcePanel()?.loading() ||
       !!this.sourcePanel()?.working() ||
       !this.form()?.ready() ||
       !!this.form()?.uploading(),
@@ -773,7 +817,6 @@ export class CreatorDraft {
       earlyRead: () => {
         this.visibleChatMessages();
         this.chatProgress();
-        this.streamedChatText();
         this.chatSources();
         this.chatError();
         if (this.aiLayout()?.isCollapsed()) return;
@@ -805,13 +848,18 @@ export class CreatorDraft {
   }
 
   async sendAi(): Promise<void> {
-    const message = this.chatInput().trim();
+    const input = this.chatInput();
+    const message = input.trim();
     const draft = this.draft();
-    if (!draft || !message || this.chatBlocked()) return;
+    if (!draft || !message || this.chatSendBlocked()) return;
 
     const webSearch = this.chatWebSearch();
     const conversationId = this.conversationId();
     this.busy.set(true);
+    const turn: ChatUserMessage = { role: 'user', text: message };
+    this.pendingChatMessage.set(turn);
+    this.chatInput.set('');
+    this.chatComposer()?.nativeElement.focus({ preventScroll: true });
     this.chatError.set('');
     this.chatSources.set([]);
     const controller = new AbortController();
@@ -828,7 +876,6 @@ export class CreatorDraft {
         return;
       }
       started = true;
-      this.pendingChatMessage.set({ role: 'user', text: message });
       this.chatProgress.set('Uruchamiam AI…');
       const result = await this.creator.chat(
         {
@@ -853,10 +900,9 @@ export class CreatorDraft {
       this.streamedChatText.set('');
       this.chatMessages.update((turns) => [
         ...turns,
-        { role: 'user', text: message },
+        turn,
         {
           role: 'model',
-          text: result.text,
           html: renderChatMarkdown(result.text),
           costUsd: result.costUsd,
           costComplete: result.costComplete,
@@ -866,7 +912,6 @@ export class CreatorDraft {
         },
       ]);
       this.chatSources.set([]);
-      this.chatInput.set('');
       await this.refreshPlaceStatus();
     } catch {
       if (started && !controller.signal.aborted) {
@@ -885,6 +930,10 @@ export class CreatorDraft {
       }
     } finally {
       this.chatController = null;
+      if (this.pendingChatMessage()) {
+        if (this.chatInput() === '') this.chatInput.set(input);
+        else this.chatMessages.update((turns) => [...turns, { ...turn, incomplete: true }]);
+      }
       this.pendingChatMessage.set(null);
       this.streamedChatText.set('');
       this.chatProgress.set('');

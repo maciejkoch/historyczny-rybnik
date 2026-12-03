@@ -60,6 +60,7 @@ type Point = { lat: number; lng: number };
         #canvas
         class="mt-2 h-72 w-full overflow-hidden rounded-box border border-base-300"
         aria-label="Mapa lokalizacji"
+        [inert]="locked()"
       ></div>
       @if (mapError()) {
         <p class="text-error-content" role="alert">Nie udało się wczytać mapy.</p>
@@ -92,6 +93,7 @@ type Point = { lat: number; lng: number };
 })
 export class LocationEditor {
   readonly initial = input<Location>();
+  readonly locked = input(false);
   readonly initialized = signal(false);
   readonly point = signal<Point | null>(null);
   readonly model = signal({ precision: '', explanation: '' });

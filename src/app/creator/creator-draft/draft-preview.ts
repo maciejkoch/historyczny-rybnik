@@ -2,10 +2,31 @@ import type { PlaceCard } from '../../atlas/place-details-panel';
 import type { CreatorDraft } from '../creator';
 
 // Drafts can be incomplete; adapt them for the shared card without changing the saved data.
-export function draftPreview(data: CreatorDraft['data']): PlaceCard {
+export function draftPreview(data: CreatorDraft['data']): PlaceCard | null {
+  const coordinates = data.location?.coordinates;
+  const hasText = [
+    data.name,
+    data.slug,
+    data.description,
+    data.historicalAddress,
+    data.documentedPeriod?.from,
+    data.documentedPeriod?.to,
+    data.location?.explanation,
+  ].some((value) => value?.trim());
+  if (
+    !hasText &&
+    coordinates?.lat == null &&
+    coordinates?.lng == null &&
+    data.existsToday == null &&
+    !data.tags?.length &&
+    !data.mentions?.length &&
+    !data.materials?.length
+  ) {
+    return null;
+  }
+
   const period = (value: typeof data.documentedPeriod) =>
     value?.from ? { from: value.from, to: value.to || null } : null;
-  const coordinates = data.location?.coordinates;
   const precision = data.location?.precision;
   const knownLocation =
     coordinates?.lat != null &&
