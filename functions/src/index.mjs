@@ -10,6 +10,12 @@ import {
   uploadCreatorSource,
 } from './creator-source.mjs';
 import { uploadCreatorMaterial } from './creator-material.mjs';
+import {
+  listSourceLibrary,
+  previewLibrarySource,
+  removeLibrarySource,
+  uploadLibrarySource,
+} from './source-library.mjs';
 import { onCall, onRequest } from 'firebase-functions/v2/https';
 import { readLocations } from './service.mjs';
 import { publicWeb } from './public-web.mjs';
@@ -74,6 +80,18 @@ export const placesDevCreatorSourceUpload = onCall(
 );
 export const placesDevCreatorSourceRemove = onCall(options, (request) =>
   removeCreatorSource(db, sourceBucket, request),
+);
+export const placesDevSourceLibrary = onCall(options, (request) => listSourceLibrary(db, request));
+export const placesDevSourceLibraryUpload = onCall(
+  { ...options, memory: '512MiB', timeoutSeconds: 60, concurrency: 2 },
+  (request) => uploadLibrarySource(db, sourceBucket, request),
+);
+export const placesDevSourceLibraryPreview = onCall(
+  { ...options, memory: '512MiB', concurrency: 2 },
+  (request) => previewLibrarySource(db, sourceBucket, request),
+);
+export const placesDevSourceLibraryRemove = onCall(options, (request) =>
+  removeLibrarySource(db, sourceBucket, request),
 );
 
 export const placesDevCreatorSave = onCall(options, (request) => saveCreatorDraft(db, request));

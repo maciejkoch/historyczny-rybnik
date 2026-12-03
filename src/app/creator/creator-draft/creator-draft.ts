@@ -140,6 +140,14 @@ function renderChatMarkdown(text: string): string {
         <h1 class="text-2xl font-semibold">{{ draft()?.data?.name || 'Nowy szkic' }}</h1>
         <span role="status" class="text-sm">{{ statusText() }}</span>
         <div class="ml-auto flex items-center gap-2">
+          @if (draft(); as currentDraft) {
+            <a
+              routerLink="/kreator/zrodla"
+              [queryParams]="{ szkic: currentDraft.id }"
+              class="btn btn-outline"
+              >Źródła</a
+            >
+          }
           @if (draft() && placeStatus() === 'published' && saveState() === 'saved') {
             <span class="badge badge-success" role="status">Opublikowane</span>
           } @else {

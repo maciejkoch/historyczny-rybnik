@@ -11,6 +11,15 @@ export const routes: Routes = [
     title: 'Kreator miejsc — Historyczny Rybnik',
   },
   {
+    path: 'kreator/zrodla',
+    canActivate: [creatorGuard],
+    loadComponent: () =>
+      import('./creator/creator-source-library/creator-source-library').then(
+        (m) => m.CreatorSourceLibrary,
+      ),
+    title: 'Źródła — Historyczny Rybnik',
+  },
+  {
     path: 'kreator/:id',
     canActivate: [creatorGuard],
     canDeactivate: [unsavedCreatorGuard],

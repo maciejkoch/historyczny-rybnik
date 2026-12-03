@@ -17,11 +17,17 @@ import {
   sourceManagementListSchema,
   sourceMetadataSchema,
 } from '../../../functions/src/contracts/creator-source.mjs';
+import {
+  libraryPreviewSchema,
+  librarySourceSchema,
+  sourceLibrarySchema,
+} from '../../../functions/src/contracts/source-library.mjs';
 import { FIREBASE_DEV } from '../places/runtime-config';
 
 export type CreatorItem = z.infer<typeof creatorListResponseSchema>['places'][number];
 export type CreatorDraft = z.infer<typeof draftResponseSchema>;
 export type CreatorSource = z.infer<typeof sourceManagementListSchema>[number];
+export type SourceLibrary = z.infer<typeof sourceLibrarySchema>;
 type AiRequest = z.infer<typeof aiChatRequestSchema>;
 class CreatorSourceRequestError extends Error {}
 
@@ -181,6 +187,38 @@ export class Creator {
   }
 
   async uploadSource(id: string, sourceId: string, file: File): Promise<CreatorSource> {
+    const metadata = sourceMetadataSchema.parse(
+      await this.uploadSourceFile('placesDevCreatorSourceUpload', { id, sourceId }, file),
+    );
+    return { ...metadata, status: 'ready' };
+  }
+
+  async sourceLibrary(): Promise<SourceLibrary> {
+    return sourceLibrarySchema.parse(await this.call('placesDevSourceLibrary', {}));
+  }
+
+  async uploadLibrarySource(sourceId: string, file: File) {
+    return librarySourceSchema.parse(
+      await this.uploadSourceFile('placesDevSourceLibraryUpload', { sourceId }, file),
+    );
+  }
+
+  async previewLibrarySource(sourceId: string): Promise<Blob> {
+    const { content, mimeType } = libraryPreviewSchema.parse(
+      await this.call('placesDevSourceLibraryPreview', { sourceId }),
+    );
+    return new Blob([Uint8Array.from(atob(content), (character) => character.charCodeAt(0))], {
+      type: mimeType,
+    });
+  }
+
+  async removeLibrarySource(sourceId: string): Promise<void> {
+    z.strictObject({ ok: z.literal(true) }).parse(
+      await this.call('placesDevSourceLibraryRemove', { sourceId }),
+    );
+  }
+
+  private async uploadSourceFile(name: string, ids: { sourceId: string; id?: string }, file: File) {
     const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
     if (!file.size) throw new Error('Plik jest pusty.');
     if (file.size > (pdf ? SOURCE_MAX_PDF_BYTES : SOURCE_MAX_IMAGE_BYTES))
@@ -188,19 +226,11 @@ export class Creator {
         pdf ? 'PDF może mieć maksymalnie 20 MiB.' : 'Obraz może mieć maksymalnie 8 MiB.',
       );
     try {
-      const metadata = sourceMetadataSchema.parse(
-        await this.call(
-          'placesDevCreatorSourceUpload',
-          {
-            id,
-            sourceId,
-            name: file.name,
-            content: await this.encodeFile(file),
-          },
-          true,
-        ),
+      return await this.call(
+        name,
+        { ...ids, name: file.name, content: await this.encodeFile(file) },
+        true,
       );
-      return { ...metadata, status: 'ready' };
     } catch (error) {
       if (error instanceof Error) {
         const code = 'code' in error ? error.code : undefined;

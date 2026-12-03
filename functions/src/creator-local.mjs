@@ -13,6 +13,12 @@ import {
   uploadCreatorSource,
 } from './creator-source.mjs';
 import { uploadCreatorMaterial } from './creator-material.mjs';
+import {
+  listSourceLibrary,
+  previewLibrarySource,
+  removeLibrarySource,
+  uploadLibrarySource,
+} from './source-library.mjs';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import {
@@ -118,6 +124,13 @@ const handlers = {
     uploadCreatorSource(db, sourceBucket, request, check),
   placesDevCreatorSourceRemove: (db, request, check) =>
     removeCreatorSource(db, sourceBucket, request, check),
+  placesDevSourceLibrary: listSourceLibrary,
+  placesDevSourceLibraryUpload: (db, request, check) =>
+    uploadLibrarySource(db, sourceBucket, request, check),
+  placesDevSourceLibraryPreview: (db, request, check) =>
+    previewLibrarySource(db, sourceBucket, request, check),
+  placesDevSourceLibraryRemove: (db, request, check) =>
+    removeLibrarySource(db, sourceBucket, request, check),
   placesDevCreatorSave: saveCreatorDraft,
   placesDevCreatorPublish: publishCreatorDraft,
   placesDevCreatorValidate: validateCreatorPublication,
@@ -126,7 +139,9 @@ const handlers = {
   placesDevCreatorUpload: (db, request) => uploadCreatorMaterial(db, bucket, request, true),
 };
 for (const [name, handler] of Object.entries(handlers)) {
-  const parser = name === 'placesDevCreatorSourceUpload' ? parseSourceUpload : parseCreatorRequest;
+  const parser = ['placesDevCreatorSourceUpload', 'placesDevSourceLibraryUpload'].includes(name)
+    ? parseSourceUpload
+    : parseCreatorRequest;
   app.post('/historyczny-rybnik/europe-central2/' + name, parser, async (req, res) => {
     const streaming = handler === runAi && req.get('accept') === 'text/event-stream';
     const send = (body) => res.write('data: ' + JSON.stringify(body) + '\n\n');

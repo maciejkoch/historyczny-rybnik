@@ -19,7 +19,10 @@ import { MARKER_CATEGORIES, markerIcon } from '../../atlas-map/place-markers';
   template: `
     <header appPortalHeader></header>
     <main class="mx-auto max-w-3xl px-[1.4rem] py-10">
-      <h1 class="text-3xl font-semibold">Kreator miejsc</h1>
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <h1 class="text-3xl font-semibold">Kreator miejsc</h1>
+        <a routerLink="/kreator/zrodla" class="btn btn-outline">Źródła</a>
+      </div>
       <div class="mt-6 flex flex-wrap gap-4">
         <label class="input input-bordered flex-1"
           ><span class="sr-only">Szukaj miejsca</span
