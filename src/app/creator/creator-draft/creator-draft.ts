@@ -37,6 +37,7 @@ import {
 type SourceEvent = z.infer<typeof aiSourceEventSchema>;
 
 const SEPARATOR_WIDTH = 8;
+const PLN_PER_USD = 4;
 
 type ChatUserMessage = { role: 'user'; text: string; incomplete?: boolean };
 type ChatModelStream = { role: 'model'; text: string; streaming: true };
@@ -47,10 +48,9 @@ type ChatMessage =
       role: 'model';
       streaming?: false;
       html: string;
-      costUsd: number;
+      totalCostUsd: number;
       costComplete: boolean;
       saved: boolean;
-      searchQueries?: number | null;
       sources: SourceEvent[];
     };
 
@@ -406,7 +406,7 @@ function renderChatMarkdown(text: string): string {
                                         }
                                         @if (usage.costUsd !== null) {
                                           · Szacunek analizy
-                                          {{ usage.costUsd | number: '1.0-6' }} USD
+                                          {{ formatCost(usage.costUsd) }}
                                         }
                                       </p>
                                     }
@@ -416,19 +416,11 @@ function renderChatMarkdown(text: string): string {
                             </details>
                           }
                           <p class="mt-2 text-xs">
-                            Szacunek odpowiedzi: {{ turn.costUsd | number: '1.0-6' }} USD
+                            Szacunek odpowiedzi: {{ formatCost(turn.totalCostUsd) }}
                             @if (!turn.costComplete) {
                               (niepełne dane)
                             }
                           </p>
-                          @if (turn.searchQueries === null) {
-                            <p class="text-xs">Google Search · brak danych o liczbie zapytań</p>
-                          } @else if (turn.searchQueries) {
-                            <p class="text-xs">
-                              Zapytania Google: {{ turn.searchQueries }} · po wyczerpaniu limitu
-                              {{ turn.searchQueries * webSearchQueryRate | number: '1.3-3' }} USD
-                            </p>
-                          }
                         }
                       </div>
                     </div>
@@ -488,7 +480,7 @@ function renderChatMarkdown(text: string): string {
                 </form>
                 @if (chatHasCost()) {
                   <p class="text-xs">
-                    Szacunek rozmowy: {{ chatCost() | number: '1.0-6' }} USD
+                    Szacunek rozmowy: {{ formatCost(chatCost()) }}
                     @if (!chatCostComplete()) {
                       (niepełne dane)
                     }
@@ -720,7 +712,6 @@ export class CreatorDraft {
   private readonly conversationId = signal<string | undefined>(undefined);
   private readonly streamedChatText = signal('');
   readonly chatWebSearch = signal(false);
-  readonly webSearchQueryRate = WEB_SEARCH_QUERY_RATE_USD;
   readonly chatMessages = signal<ChatMessage[]>([]);
   private readonly pendingChatMessage = signal<ChatUserMessage | null>(null);
   private readonly chatComposer = viewChild<ElementRef<HTMLTextAreaElement>>('chatComposer');
@@ -740,7 +731,7 @@ export class CreatorDraft {
   readonly sourcePanel = viewChild(CreatorSources);
   readonly chatCost = computed(() =>
     this.chatMessages().reduce(
-      (total, turn) => total + (turn.role === 'model' ? turn.costUsd : 0),
+      (total, turn) => total + (turn.role === 'model' ? turn.totalCostUsd : 0),
       0,
     ),
   );
@@ -835,6 +826,9 @@ export class CreatorDraft {
   renderUserMessage(text: string): string {
     return renderChatMarkdown(text);
   }
+  protected formatCost(costUsd: number): string {
+    return `${(costUsd * PLN_PER_USD).toFixed(2)}zł`;
+  }
   togglePanel(layout: PanelLayout, button: HTMLButtonElement): void {
     layout.toggle();
     afterNextRender(() => button.scrollIntoView({ block: 'nearest', inline: 'nearest' }), {
@@ -904,10 +898,9 @@ export class CreatorDraft {
         {
           role: 'model',
           html: renderChatMarkdown(result.text),
-          costUsd: result.costUsd,
-          costComplete: result.costComplete,
+          totalCostUsd: result.costUsd + (result.searchQueries ?? 0) * WEB_SEARCH_QUERY_RATE_USD,
+          costComplete: result.costComplete && result.searchQueries !== null,
           saved,
-          searchQueries: result.searchQueries,
           sources: this.chatSources(),
         },
       ]);

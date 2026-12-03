@@ -17,6 +17,7 @@ import {
   creatorConversationSources,
 } from './creator-ai-conversations.mjs';
 import { creatorAiSearch } from './creator-ai-search.mjs';
+import { CREATOR_MODEL_ID, CREATOR_MODELS } from './creator-ai-models.mjs';
 import { attachmentSchema, creatorAiScanTools } from './creator-ai-scans.mjs';
 import { conversationPrompt, invalidToolJsonPrompt } from './creator-prompts/conversation.mjs';
 import { editDraftDescription } from './creator-prompts/editing.mjs';
@@ -25,7 +26,8 @@ import { sourceSystem, sourceUrlPrompt, sourceUrlSystem } from './creator-prompt
 import { aiChatRequestSchema, aiChatReplySchema } from './contracts/creator-ai.mjs';
 
 const PROJECT = 'historyczny-rybnik';
-const MODEL = 'gemini-3.5-flash-lite';
+const { rates, config } = CREATOR_MODELS[CREATOR_MODEL_ID];
+const model = vertexAI.model(CREATOR_MODEL_ID, config);
 const sourceOutput = { jsonSchema: z.toJSONSchema(sourceAnalysisSchema, { target: 'draft-07' }) };
 class CreatorTurnError extends Error {}
 
@@ -37,12 +39,11 @@ function isInvalidModelJson(error) {
 
 function estimateModelCost(usage) {
   if (typeof usage?.inputTokens !== 'number' || typeof usage.outputTokens !== 'number') return null;
-  // Standard global endpoint rates in USD per million tokens.
   const cached = Math.min(usage.cachedContentTokens ?? 0, usage.inputTokens);
   return (
-    ((usage.inputTokens - cached + (usage.custom?.toolUseTokens ?? 0)) * 0.3 +
-      cached * 0.03 +
-      (usage.outputTokens + (usage.thoughtsTokens ?? 0)) * 2.5) /
+    ((usage.inputTokens - cached + (usage.custom?.toolUseTokens ?? 0)) * rates.input +
+      cached * rates.cachedInput +
+      (usage.outputTokens + (usage.thoughtsTokens ?? 0)) * rates.output) /
     1_000_000
   );
 }
@@ -151,13 +152,13 @@ export function createCreatorAi({
           signal,
           send,
           accountUsage,
-          model: vertexAI.model(MODEL),
+          model,
         });
       const editSchema = scans ? scanEditSchema : draftDataSchema;
       await send({ type: 'progress', text: 'Analizuję szkic i polecenie.' });
       const analyzePdf = (prompt) =>
         ai.generate({
-          model: vertexAI.model(MODEL),
+          model,
           system: sourceSystem,
           prompt,
           output: sourceOutput,
@@ -185,7 +186,7 @@ export function createCreatorAi({
               accountUsage,
               analyzeUrl: (url, question) =>
                 ai.generate({
-                  model: vertexAI.model(MODEL),
+                  model,
                   system: sourceUrlSystem,
                   prompt: sourceUrlPrompt(url, question),
                   output: sourceOutput,
@@ -210,7 +211,7 @@ export function createCreatorAi({
         accountUsage,
         generate: (query) =>
           ai.generate({
-            model: vertexAI.model(MODEL),
+            model,
             system: searchSystem,
             prompt: query,
             abortSignal: signal,
@@ -288,7 +289,7 @@ export function createCreatorAi({
         },
       }));
       const generated = ai.generateStream({
-        model: vertexAI.model(MODEL),
+        model,
         system: conversationPrompt(draft.data, isEmptyNewDraft, Boolean(scans)),
         messages,
         tools: [

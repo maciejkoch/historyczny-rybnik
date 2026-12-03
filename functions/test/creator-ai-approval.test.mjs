@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { Timestamp } from 'firebase-admin/firestore';
 import { genkitPlugin } from 'genkit/plugin';
 import { createCreatorAi } from '../src/creator-ai.mjs';
+import { CREATOR_MODEL_ID } from '../src/creator-ai-models.mjs';
 import { sourcePdf } from './fixtures/source-pdf.mjs';
 
 const draft = { name: 'Miejsce', description: 'Dotychczasowy opis' };
@@ -13,7 +14,7 @@ function setup(initial, existingPlace = false, scan) {
   const modelInputs = [];
   const modelPlugin = () =>
     genkitPlugin('vertexai', async (ai) => {
-      ai.defineModel({ name: 'vertexai/gemini-3.5-flash-lite' }, async ({ messages, tools }) => {
+      ai.defineModel({ name: `vertexai/${CREATOR_MODEL_ID}` }, async ({ messages, tools }) => {
         modelInputs.push({ messages, tools });
         const latest = messages.at(-1);
         const prompt = messages.find(({ role }) => role === 'system').content[0].text;
