@@ -39,27 +39,6 @@ function isInvalidModelJson(error) {
   return error instanceof Error && error.message.includes('Model generated invalid JSON syntax');
 }
 
-const modelErrorStatuses = new Set([
-  'ABORTED',
-  'DEADLINE_EXCEEDED',
-  'FAILED_PRECONDITION',
-  'INTERNAL',
-  'INVALID_ARGUMENT',
-  'NOT_FOUND',
-  'PERMISSION_DENIED',
-  'RESOURCE_EXHAUSTED',
-  'UNAUTHENTICATED',
-  'UNAVAILABLE',
-]);
-
-function modelErrorCategory(error) {
-  if (modelErrorStatuses.has(error?.status)) return error.status;
-  if (error?.name === 'AbortError') return 'ABORTED';
-  if (error instanceof Error && error.message.startsWith('Failed to fetch from https://'))
-    return 'TRANSPORT';
-  return 'UNKNOWN';
-}
-
 function estimateModelCost(usage) {
   if (typeof usage?.inputTokens !== 'number' || typeof usage.outputTokens !== 'number') return null;
   const cached = Math.min(usage.cachedContentTokens ?? 0, usage.inputTokens);
@@ -346,7 +325,6 @@ export function createCreatorAi({
         retriedInvalidJson,
         aborted: signal.aborted,
         invalidModelJson: isInvalidModelJson(error),
-        category: modelErrorCategory(error),
       });
       throw new HttpsError('unavailable', 'AI nie ukończyło pracy. Sprawdź aktualny szkic.');
     } finally {
