@@ -66,19 +66,31 @@ function setup(initial, existingPlace = false, scan) {
   let stored = { ...initial, createdAt: timestamp, updatedAt: timestamp };
   const snapshot = () => ({ id: 'test-draft', exists: true, data: () => stored });
   const writes = [];
+  const conversations = new Map();
   const db = {
     collection: (name) => ({
-      doc: () => ({
+      doc: (id) => ({
+        name,
+        id,
         get: async () => (name === 'placeDrafts' ? snapshot() : { exists: existingPlace }),
       }),
     }),
     runTransaction: (run) =>
       run({
-        get: async () => snapshot(),
-        set: (_ref, value) => {
+        get: async (ref) =>
+          ref.name === 'placeDrafts' ? snapshot() : { data: () => conversations.get(ref.id) },
+        set: (ref, value, options) => {
+          if (ref.name === 'creatorAiConversations') {
+            conversations.set(
+              ref.id,
+              options?.merge ? { ...conversations.get(ref.id), ...value } : value,
+            );
+            return;
+          }
           stored = { ...value, updatedAt: timestamp };
           writes.push(stored);
         },
+        delete: (ref) => conversations.delete(ref.id),
       }),
   };
   const events = [];
@@ -124,7 +136,9 @@ const propose = { message: 'Zmień opis i adres.' };
 
 test('a new empty draft is edited directly via the normal chat request', async () => {
   const { send, modelInputs, writes, events } = setup({});
-  await send(propose);
+  const result = await send({ ...propose, includeHistory: true });
+  assert.equal(result.history.turns[0].message, propose.message);
+  assert.equal(result.history.turns[0].saved, true);
   assert.equal(writes.length, 1);
   assert.deepEqual(
     modelInputs[0].tools.map(({ name }) => name),

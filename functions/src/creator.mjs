@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { FieldValue, GeoPoint } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
+import { CREATOR_AI_CONVERSATIONS } from './contracts/creator-ai.mjs';
 import { requireApp } from './service.mjs';
 import {
   availableSourceSet,
@@ -143,7 +144,10 @@ export async function deleteCreatorDraft(db, request, checkAccess = authorizeCre
   const ref = db.collection('placeDrafts').doc(id);
   const place = db.collection('places').doc(id);
   const sources = sourceRegistry(db, id);
-  const removeDraft = (tx, published) => {
+  const conversations = db.collection(CREATOR_AI_CONVERSATIONS).where('draftId', '==', id);
+  const removeDraft = async (tx, published) => {
+    const historyRefs = await tx.get(conversations.select());
+    for (const conversation of historyRefs.docs) tx.delete(conversation.ref);
     if (published.exists) tx.delete(place);
     tx.delete(ref);
     tx.delete(sources);
@@ -159,7 +163,7 @@ export async function deleteCreatorDraft(db, request, checkAccess = authorizeCre
       throw new HttpsError('failed-precondition', 'Place cannot be deleted');
     const entries = snapshot.data()?.entries ?? [];
     if (entries.length === 0) {
-      removeDraft(tx, published);
+      await removeDraft(tx, published);
       return [];
     }
     if (entries.some(uploadInProgress))
@@ -179,7 +183,7 @@ export async function deleteCreatorDraft(db, request, checkAccess = authorizeCre
       if (!draft.exists) return;
       if (!snapshot.data()?.deleting || published.data()?.published === true)
         throw new HttpsError('failed-precondition', 'Nie można dokończyć usuwania szkicu.');
-      removeDraft(tx, published);
+      await removeDraft(tx, published);
     });
   }
   return { ok: true };

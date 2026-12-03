@@ -1,3 +1,4 @@
+import { creatorAiHistory } from './creator-ai-history.mjs';
 // Local-only API. This entry point is never exported by Firebase Functions.
 import express from 'express';
 import { createRequire } from 'node:module';
@@ -105,6 +106,8 @@ const runAi = createCreatorAi({
 let runningAi = false;
 const handlers = {
   placesDevCreatorAi: runAi,
+  placesDevCreatorAiHistory: (db, request, check) => creatorAiHistory(db, request, false, check),
+  placesDevCreatorAiClear: (db, request, check) => creatorAiHistory(db, request, true, check),
   placesDevCreatorList: listCreatorPlaces,
   placesDevCreatorCreate: createCreatorDraft,
   placesDevCreatorOpen: openCreatorDraft,
@@ -166,6 +169,7 @@ for (const [name, handler] of Object.entries(handlers)) {
         'permission-denied': [403, 'PERMISSION_DENIED'],
         'invalid-argument': [400, 'INVALID_ARGUMENT'],
         'not-found': [404, 'NOT_FOUND'],
+        aborted: [409, 'ABORTED'],
         'failed-precondition': [400, 'FAILED_PRECONDITION'],
         unavailable: [503, 'UNAVAILABLE'],
         'resource-exhausted': [429, 'RESOURCE_EXHAUSTED'],
