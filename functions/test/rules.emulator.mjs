@@ -32,6 +32,8 @@ await test('all direct Firestore access denied even authenticated', async () => 
     await assertFails(getDoc(doc(db, 'places/x')));
     await assertFails(getDocs(collection(db, 'places')));
     await assertFails(getDoc(doc(db, 'creatorSourceSets/x')));
+    await assertFails(getDoc(doc(db, 'creatorAiConversations/x')));
+    await assertFails(setDoc(doc(db, 'creatorAiConversations/x'), { turns: '[]' }));
     await assertFails(setDoc(doc(db, 'creatorSourceSets/x'), { entries: [] }));
     await assertFails(
       setDoc(doc(db, 'places/x'), { published: true, ownerId: 'alice', locationVersion: 999 }),
@@ -90,6 +92,8 @@ await test('named places-dev database also denies every direct client operation'
     await assertFails(getDoc(doc(db, 'places/x')));
     await assertFails(getDocs(collection(db, 'places')));
     await assertFails(getDoc(doc(db, 'creatorSourceSets/x')));
+    await assertFails(getDoc(doc(db, 'creatorAiConversations/x')));
+    await assertFails(setDoc(doc(db, 'creatorAiConversations/x'), { turns: '[]' }));
     await assertFails(setDoc(doc(db, 'creatorSourceSets/x'), { entries: [] }));
     await assertFails(setDoc(doc(db, 'places/x'), { published: true }));
     await assertFails(deleteDoc(doc(db, 'places/x')));

@@ -31,9 +31,11 @@ import { validatePublication } from '../../../../functions/src/contracts/publica
 import {
   AI_MESSAGE_LIMIT,
   WEB_SEARCH_QUERY_RATE_USD,
+  type aiChatHistorySchema,
   type aiSourceEventSchema,
 } from '../../../../functions/src/contracts/creator-ai.mjs';
 
+type ChatHistory = z.infer<typeof aiChatHistorySchema>;
 type SourceEvent = z.infer<typeof aiSourceEventSchema>;
 
 const SEPARATOR_WIDTH = 8;
@@ -208,6 +210,14 @@ function renderChatMarkdown(text: string): string {
         [destructive]="action() !== 'publish'"
         (closed)="confirmAction($event)"
       />
+      <app-confirm-dialog
+        #clearChatDialog
+        title="Wyczyść czat"
+        message="Twoja rozmowa z AI dla tego szkicu zostanie usunięta. Zapisane zmiany szkicu i źródła pozostaną dostępne."
+        confirmLabel="Wyczyść czat"
+        [destructive]="true"
+        (closed)="$event && clearChat()"
+      />
       @if (operationMessage()) {
         <p role="alert" class="alert alert-error mt-3">{{ operationMessage() }}</p>
       }
@@ -260,6 +270,16 @@ function renderChatMarkdown(text: string): string {
               {{ title }}
             </h2>
             <div class="flex shrink-0 items-center gap-1" [class.ml-auto]="!layout.isCollapsed()">
+              @if (id === 'creator-ai' && !layout.isCollapsed()) {
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm"
+                  [disabled]="busy() || chatHistoryState() !== 'ready' || !chatMessages().length"
+                  (click)="clearChatDialog.open()"
+                >
+                  Wyczyść czat
+                </button>
+              }
               @if (id === 'creator-preview' && !layout.isCollapsed()) {
                 <div class="join" role="group" aria-label="Wersja podglądu">
                   <button
@@ -359,6 +379,16 @@ function renderChatMarkdown(text: string): string {
                 aria-label="Rozmowa z AI"
                 class="min-h-0 flex-1 space-y-2 overflow-y-auto min-[1100px]:overscroll-contain px-4 py-3"
               >
+                @if (chatHistoryState() === 'loading') {
+                  <p class="text-sm" role="status">Wczytywanie rozmowy…</p>
+                } @else if (chatHistoryState() === 'error') {
+                  <p class="text-sm" role="alert">
+                    Nie udało się wczytać rozmowy.
+                    <button class="btn btn-sm" (click)="loadChatHistory()">Ponów</button>
+                  </p>
+                } @else if (chatHistoryTruncated()) {
+                  <p class="text-sm">Część starszej historii może być już niedostępna.</p>
+                }
                 @for (turn of visibleChatMessages(); track $index) {
                   @if (turn.role === 'user') {
                     <div class="chat chat-end">
@@ -709,7 +739,8 @@ export class CreatorDraft {
   readonly busy = signal(false);
   readonly chatMessageLimit = AI_MESSAGE_LIMIT;
   readonly chatInput = signal('');
-  private readonly conversationId = signal<string | undefined>(undefined);
+  readonly chatHistoryState = signal<'loading' | 'ready' | 'error' | 'clearing'>('loading');
+  readonly chatHistoryTruncated = signal(false);
   private readonly streamedChatText = signal('');
   readonly chatWebSearch = signal(false);
   readonly chatMessages = signal<ChatMessage[]>([]);
@@ -742,6 +773,7 @@ export class CreatorDraft {
   readonly chatSendBlocked = computed(
     () =>
       this.busy() ||
+      this.chatHistoryState() !== 'ready' ||
       !!this.sourcePanel()?.loading() ||
       !!this.sourcePanel()?.working() ||
       !this.form()?.ready() ||
@@ -841,6 +873,51 @@ export class CreatorDraft {
     void this.sendAi();
   }
 
+  private applyChatHistory(history: ChatHistory): void {
+    this.chatMessages.set(
+      history.turns.flatMap((turn): ChatMessage[] => [
+        { role: 'user', text: turn.message },
+        {
+          role: 'model',
+          html: renderChatMarkdown(turn.text),
+          totalCostUsd: turn.costUsd + (turn.searchQueries ?? 0) * WEB_SEARCH_QUERY_RATE_USD,
+          costComplete: turn.costComplete && turn.searchQueries !== null,
+          saved: turn.saved,
+          sources: turn.sources,
+        },
+      ]),
+    );
+    this.chatHistoryTruncated.set(history.truncated);
+  }
+
+  async loadChatHistory(): Promise<void> {
+    const draft = this.draft();
+    if (!draft) return;
+    this.chatHistoryState.set('loading');
+    try {
+      this.applyChatHistory(await this.creator.chatHistory(draft.id));
+      this.chatHistoryState.set('ready');
+    } catch {
+      this.chatHistoryState.set('error');
+    }
+  }
+
+  async clearChat(): Promise<void> {
+    const draft = this.draft();
+    if (!draft || this.busy() || this.chatHistoryState() !== 'ready') return;
+    this.chatHistoryState.set('clearing');
+    this.chatError.set('');
+    try {
+      this.applyChatHistory(await this.creator.clearChat(draft.id));
+      this.chatSources.set([]);
+      this.chatComposer()?.nativeElement.focus({ preventScroll: true });
+    } catch {
+      this.chatError.set('Nie udało się wyczyścić czatu. Spróbuj ponownie.');
+    } finally {
+      this.chatHistoryState.set('ready');
+    }
+  }
+
   async sendAi(): Promise<void> {
     const input = this.chatInput();
     const message = input.trim();
@@ -848,7 +925,6 @@ export class CreatorDraft {
     if (!draft || !message || this.chatSendBlocked()) return;
 
     const webSearch = this.chatWebSearch();
-    const conversationId = this.conversationId();
     this.busy.set(true);
     const turn: ChatUserMessage = { role: 'user', text: message };
     this.pendingChatMessage.set(turn);
@@ -860,7 +936,6 @@ export class CreatorDraft {
     this.chatController = controller;
     this.streamedChatText.set('');
     let started = false;
-    let saved = false;
     try {
       this.captureChanges();
       await this.flush();
@@ -875,35 +950,21 @@ export class CreatorDraft {
         {
           id: draft.id,
           message,
-          ...(conversationId ? { conversationId } : {}),
+          includeHistory: true,
           ...(webSearch ? { webSearch } : {}),
         },
         (event) => {
           if (event.type === 'progress') this.chatProgress.set(event.text);
           else if (event.type === 'text') this.streamedChatText.update((text) => text + event.text);
           else if (event.type === 'source') this.chatSources.update((items) => [...items, event]);
-          else if (event.type === 'saved') {
-            this.applyAiDraft(event.data);
-            saved = true;
-          }
+          else if (event.type === 'saved') this.applyAiDraft(event.data);
         },
         controller.signal,
       );
-      this.conversationId.set(result.conversationId);
+      if (!result.history) throw new Error('Chat history missing');
       this.pendingChatMessage.set(null);
       this.streamedChatText.set('');
-      this.chatMessages.update((turns) => [
-        ...turns,
-        turn,
-        {
-          role: 'model',
-          html: renderChatMarkdown(result.text),
-          totalCostUsd: result.costUsd + (result.searchQueries ?? 0) * WEB_SEARCH_QUERY_RATE_USD,
-          costComplete: result.costComplete && result.searchQueries !== null,
-          saved,
-          sources: this.chatSources(),
-        },
-      ]);
+      this.applyChatHistory(result.history);
       this.chatSources.set([]);
       await this.refreshPlaceStatus();
     } catch {
@@ -1241,6 +1302,7 @@ export class CreatorDraft {
       this.published.set(item.status !== 'draft');
       this.savedData.set(draft.data);
       this.draft.set(draft);
+      void this.loadChatHistory();
     } catch {
       this.error.set(true);
     }

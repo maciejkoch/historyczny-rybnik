@@ -8,7 +8,7 @@ import {
 
 test('a long Genkit conversation keeps its earliest messages and tool results', async () => {
   const converse = createCreatorConversations(genkit());
-  const options = { owner: 'test-admin', id: 'test-draft', send: () => {} };
+  const options = { send: () => {} };
   const result = { text: 'Odpowiedź.' };
   const sourceResult = {
     role: 'tool',
@@ -31,17 +31,20 @@ test('a long Genkit conversation keeps its earliest messages and tool results', 
       return result;
     },
   });
-  const continuing = { ...options, conversationId: first.conversationId };
+  const messages = [...first.messages];
   const longText = 'Żółć '.repeat(950).trim();
   for (let index = 0; index < 13; index++) {
-    await converse({
-      ...continuing,
+    const turn = await converse({
+      ...options,
+      messages,
       message: `Wiadomość ${index}. ${longText}`,
       run: async () => ({ text: longText }),
     });
+    messages.push(...turn.messages);
   }
   await converse({
-    ...continuing,
+    ...options,
+    messages,
     message: 'Kontynuuj.',
     run: async (session) => {
       const history = session.getMessages();
@@ -81,7 +84,7 @@ test('search context and readable links come from Genkit messages and search too
   });
 });
 
-test('a later turn resumes native Genkit search history by conversation id', async () => {
+test('a later turn resumes native Genkit search history restored from stored messages', async () => {
   const ai = genkit();
   const converse = createCreatorConversations(ai);
   const publication = { title: 'Muzeum', url: 'https://rybnik.eu/muzeum' };
@@ -99,7 +102,7 @@ test('a later turn resumes native Genkit search history by conversation id', asy
     },
     finishReason: 'stop',
   }));
-  const chatOptions = { owner: 'test-admin', id: 'test-draft', send: () => {} };
+  const chatOptions = { send: () => {} };
   const first = await converse({
     ...chatOptions,
     message: 'Znajdź muzeum',
@@ -115,10 +118,10 @@ test('a later turn resumes native Genkit search history by conversation id', asy
   });
   const followUp = {
     ...chatOptions,
-    conversationId: first.conversationId,
+    messages: JSON.parse(JSON.stringify(first.messages)),
     message: 'Wykorzystaj znalezioną publikację.',
   };
-  await converse({
+  await createCreatorConversations(genkit())({
     ...followUp,
     run: async (session) => {
       assert.deepEqual(creatorConversationSources(session.getMessages()), {
@@ -130,7 +133,7 @@ test('a later turn resumes native Genkit search history by conversation id', asy
   });
   await converse({
     ...followUp,
-    owner: 'another-admin',
+    messages: [],
     run: async (session) => {
       assert.deepEqual(creatorConversationSources(session.getMessages()), {
         links: [],

@@ -1,7 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { randomUUID } from 'node:crypto';
 import { HttpsError } from 'firebase-functions/v2/https';
-import { InMemorySessionStore } from 'genkit/beta';
 import { chatSourceLinks, MAX_CHAT_LINKS, publicSourceUrl } from './creator-ai-links.mjs';
 
 export function creatorConversationSources(messages) {
@@ -51,11 +49,9 @@ export function creatorConversationSources(messages) {
 }
 
 export function createCreatorConversations(ai) {
-  const store = new InMemorySessionStore();
   const turns = new AsyncLocalStorage();
-  const activeSessions = new Set();
   const agent = ai.defineCustomAgent(
-    { name: 'creatorConversation', store },
+    { name: 'creatorConversation' },
     async (session, { sendChunk }) => {
       const turn = turns.getStore();
       const reply = (text) => ({ role: 'model', content: [{ text }] });
@@ -67,20 +63,16 @@ export function createCreatorConversations(ai) {
           throw error;
         }
         const history = turn.modelMessages ?? session.getMessages();
-        session.setMessages([...history, reply(turn.result.text)]);
+        turn.messages = [...history, reply(turn.result.text)];
+        session.setMessages(turn.messages);
       });
       return { message: reply(turn.result.text) };
     },
   );
 
-  return async ({ owner, id, conversationId, message, signal, send, run }) => {
-    const currentId = conversationId ?? randomUUID();
-    const sessionId = JSON.stringify([owner, id, currentId]);
-    if (activeSessions.has(sessionId))
-      throw new HttpsError('aborted', 'Ta rozmowa jest już przetwarzana.');
-    const chat = agent.chat({ sessionId });
+  return async ({ messages = [], message, signal, send, run }) => {
+    const chat = agent.chat({ state: { messages, artifacts: [] } });
     const turn = { run };
-    activeSessions.add(sessionId);
     try {
       await turns.run(turn, async () => {
         const stream = chat.sendStream(message, { abortSignal: signal });
@@ -99,10 +91,8 @@ export function createCreatorConversations(ai) {
       });
     } catch (error) {
       throw turn.error ?? error;
-    } finally {
-      activeSessions.delete(sessionId);
     }
     if (!turn.result) throw new HttpsError('unavailable', 'AI nie ukończyło odpowiedzi.');
-    return { ...turn.result, conversationId: currentId };
+    return { result: turn.result, messages: turn.messages.slice(messages.length) };
   };
 }

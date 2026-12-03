@@ -1,3 +1,4 @@
+import { creatorAiHistory } from './creator-ai-history.mjs';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
@@ -93,6 +94,13 @@ export const placesDevCreatorUnpublish = onCall(options, (request) =>
 );
 export const placesDevCreatorValidate = onCall(options, (request) =>
   validateCreatorPublication(db, request),
+);
+
+export const placesDevCreatorAiHistory = onCall(options, (request) =>
+  creatorAiHistory(db, request, false),
+);
+export const placesDevCreatorAiClear = onCall(options, (request) =>
+  creatorAiHistory(db, request, true),
 );
 
 // Use the dev API identity. Grant model prediction separately from the database IAM binding.

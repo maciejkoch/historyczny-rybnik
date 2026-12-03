@@ -7,7 +7,8 @@ import {
 } from '../../../functions/src/contracts/creator.mjs';
 import {
   aiChatEventSchema,
-  aiChatReplySchema,
+  aiChatHistorySchema,
+  aiChatResultSchema,
   aiChatRequestSchema,
 } from '../../../functions/src/contracts/creator-ai.mjs';
 import {
@@ -94,6 +95,14 @@ export class Creator {
     };
   }
 
+  async chatHistory(id: string) {
+    return aiChatHistorySchema.parse(await this.call('placesDevCreatorAiHistory', { id }));
+  }
+
+  async clearChat(id: string) {
+    return aiChatHistorySchema.parse(await this.call('placesDevCreatorAiClear', { id }));
+  }
+
   async chat(input: AiRequest, onEvent: (event: AiEvent) => void, signal: AbortSignal) {
     const { functions, httpsCallable, httpsCallableFromURL } = await this.functions();
     const name = 'placesDevCreatorAi';
@@ -112,7 +121,7 @@ export class Creator {
         for await (const event of result.stream) onEvent(aiChatEventSchema.parse(event));
       })(),
     ]);
-    return aiChatReplySchema.parse(data);
+    return aiChatResultSchema.parse(data);
   }
 
   async list(): Promise<CreatorItem[]> {

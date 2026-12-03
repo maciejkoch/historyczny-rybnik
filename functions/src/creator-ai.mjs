@@ -23,7 +23,9 @@ import { conversationPrompt, invalidToolJsonPrompt } from './creator-prompts/con
 import { editDraftDescription } from './creator-prompts/editing.mjs';
 import { searchSystem } from './creator-prompts/search.mjs';
 import { sourceSystem, sourceUrlPrompt, sourceUrlSystem } from './creator-prompts/sources.mjs';
-import { aiChatRequestSchema, aiChatReplySchema } from './contracts/creator-ai.mjs';
+import { aiChatRequestSchema, aiChatResultSchema } from './contracts/creator-ai.mjs';
+
+import { saveCreatorAiTurn } from './creator-ai-history.mjs';
 
 const PROJECT = 'historyczny-rybnik';
 const { rates, config } = CREATOR_MODELS[CREATOR_MODEL_ID];
@@ -353,19 +355,44 @@ export function createCreatorAi({
         conversations: createCreatorConversations(ai),
       };
     }
-    const { id, conversationId, message } = parsed.data;
+    const { id, message, includeHistory } = parsed.data;
     const signal = connectionSignal ?? new AbortController().signal;
-    const result = await runtime.conversations({
-      owner: request.auth.uid,
+    const { history, ...result } = await saveCreatorAiTurn(
+      db,
+      request.auth.uid,
       id,
-      conversationId,
       message,
       signal,
-      send,
-      run: (session, onChunk, turn) =>
-        runTurn(db, parsed.data, send, signal, openSources, bucket, session, onChunk, turn),
-    });
-    return aiChatReplySchema.parse(result);
+      async (messages) => {
+        let saved = false;
+        const sources = [];
+        const sendEvent = (event) => {
+          if (event.type === 'saved') saved = true;
+          if (event.type === 'source') sources.push(event);
+          return send(event);
+        };
+        const turn = await runtime.conversations({
+          messages,
+          message,
+          signal,
+          send: sendEvent,
+          run: (session, onChunk, turn) =>
+            runTurn(
+              db,
+              parsed.data,
+              sendEvent,
+              signal,
+              openSources,
+              bucket,
+              session,
+              onChunk,
+              turn,
+            ),
+        });
+        return { ...turn, saved, sources };
+      },
+    );
+    return aiChatResultSchema.parse(includeHistory ? { ...result, history } : result);
   };
 }
 
