@@ -28,27 +28,44 @@ const STORAGE_KEY = 'historyczny-rybnik.panel.v1';
 export class PanelLayout {
   readonly side = input<'left' | 'right'>('left');
   readonly split = input(false);
+  readonly equalThirds = input(false);
+  readonly widthLimit = input<number>();
+  readonly collapseOnSmallScreens = input(false);
+  readonly preferenceKey = input<string>();
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly destroyRef = inject(DestroyRef);
   private readonly consent = inject(Consent);
-  private readonly preferredWidth = signal(DEFAULT_WIDTH);
+  private readonly preferredWidth = signal<number | null>(null);
   private readonly collapsed = signal(false);
   private readonly desktop = signal(false);
   private readonly viewportWidth = signal(1280);
+  private readonly containerWidth = signal(1224);
   readonly resizing = signal(false);
   readonly toggled = output<boolean>();
   readonly minWidth = MIN_WIDTH;
   readonly maxWidth = computed(() =>
     Math.max(
       MIN_WIDTH,
-      Math.min(
-        Math.floor(this.viewportWidth() * 0.6),
-        this.split() ? Math.floor((this.viewportWidth() - 336) / 2) : this.viewportWidth() - 328,
+      this.widthLimit() ??
+        Math.min(
+          Math.floor(this.viewportWidth() * 0.6),
+          this.split() ? Math.floor((this.viewportWidth() - 336) / 2) : this.viewportWidth() - 328,
+        ),
+    ),
+  );
+  readonly requestedWidth = computed(() =>
+    Math.max(
+      MIN_WIDTH,
+      Math.round(
+        this.preferredWidth() ??
+          (this.equalThirds() ? (this.containerWidth() - 16) / 3 : DEFAULT_WIDTH),
       ),
     ),
   );
-  readonly expandedWidth = computed(() => this.clamp(this.preferredWidth()));
-  readonly isCollapsed = computed(() => this.desktop() && this.collapsed());
+  readonly expandedWidth = computed(() => this.clamp(this.requestedWidth()));
+  readonly isCollapsed = computed(
+    () => (this.desktop() || this.collapseOnSmallScreens()) && this.collapsed(),
+  );
   readonly panelWidth = computed(() => (this.isCollapsed() ? 56 : this.expandedWidth()));
   private drag?: {
     pointerId: number;
@@ -66,6 +83,9 @@ export class PanelLayout {
         this.viewportWidth.set(
           this.host.nativeElement.closest('.atlas-shell')?.clientWidth ?? window.innerWidth,
         );
+        this.containerWidth.set(
+          this.host.nativeElement.parentElement?.clientWidth ?? window.innerWidth,
+        );
         this.desktop.set(media.matches);
       };
       syncViewport();
@@ -76,7 +96,7 @@ export class PanelLayout {
             typeof saved.width === 'number' &&
             Number.isFinite(saved.width) &&
             saved.width >= MIN_WIDTH &&
-            saved.width <= 5000
+            (this.widthLimit() !== undefined || saved.width <= 5000)
           )
             this.preferredWidth.set(saved.width);
           if (typeof saved.collapsed === 'boolean') this.collapsed.set(saved.collapsed);
@@ -91,7 +111,7 @@ export class PanelLayout {
   }
 
   toggle(): void {
-    if (!this.desktop()) return;
+    if (!this.desktop() && !this.collapseOnSmallScreens()) return;
     this.finishResize(true);
     this.collapsed.update((value) => !value);
     this.save();
@@ -120,7 +140,7 @@ export class PanelLayout {
       pointerId: event.pointerId,
       startX: event.clientX,
       startWidth: this.expandedWidth(),
-      previousWidth: this.preferredWidth(),
+      previousWidth: this.expandedWidth(),
       handle,
     };
     this.resizing.set(true);
@@ -175,7 +195,7 @@ export class PanelLayout {
   }
 
   resetWidth(): void {
-    this.preferredWidth.set(this.clamp(DEFAULT_WIDTH));
+    this.preferredWidth.set(null);
     this.save();
   }
 
@@ -196,9 +216,10 @@ export class PanelLayout {
 
   private save(): void {
     try {
+      const width = this.collapseOnSmallScreens() ? this.preferredWidth() : this.expandedWidth();
       this.consent.writePreference(
         this.storageKey(),
-        JSON.stringify({ width: this.preferredWidth(), collapsed: this.collapsed() }),
+        JSON.stringify({ width, collapsed: this.collapsed() }),
       );
     } catch {
       /* The controls remain usable when persistent storage is unavailable. */
@@ -206,6 +227,9 @@ export class PanelLayout {
   }
 
   private storageKey(): string {
-    return this.side() === 'right' ? 'historyczny-rybnik.details-panel.v1' : STORAGE_KEY;
+    return (
+      this.preferenceKey() ??
+      (this.side() === 'right' ? 'historyczny-rybnik.details-panel.v1' : STORAGE_KEY)
+    );
   }
 }

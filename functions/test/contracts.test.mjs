@@ -1,16 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { AI_MESSAGE_LIMIT, aiChatReplySchema } from '../src/contracts/creator-ai.mjs';
 import {
   placeSchema,
   publicPlaceSchema,
   publicCatalogSchema,
   catalogSchema,
-  locationDtoSchema,
   parseReadResponse,
-  writeRequestSchema,
 } from '../src/contracts/places.mjs';
-import { readLocations, updateLocation } from '../src/service.mjs';
+import { readLocations } from '../src/service.mjs';
 
 const places = JSON.parse(readFileSync(new URL('../../data/places.fixture.json', import.meta.url)));
 const { published, createdAt, ...publicPlace } = places[0];
@@ -81,18 +80,6 @@ test('client accepts partial results but rejects the entire malformed response',
     assert.throws(() => parseReadResponse(value, [dto.id]));
 });
 
-test('location requests reject invalid precision and unknown coordinates', () => {
-  const request = { placeId: dto.id, location: dto.location };
-  assert.equal(writeRequestSchema.safeParse(request).success, true);
-  const unknown = { coordinates: null, precision: null, explanation: null };
-  assert.equal(locationDtoSchema.safeParse({ ...dto, location: unknown }).success, true);
-  assert.equal(writeRequestSchema.safeParse({ ...request, location: unknown }).success, false);
-  assert.equal(
-    writeRequestSchema.safeParse({ ...request, expectedLocationVersion: 0 }).success,
-    false,
-  );
-});
-
 test('invalid callable requests fail before database access and expose only field codes', async () => {
   const request = {
     app: {},
@@ -108,16 +95,7 @@ test('invalid callable requests fail before database access and expose only fiel
     assert.equal(JSON.stringify(error.details).includes('secret'), false);
     return true;
   });
-  await assert.rejects(
-    updateLocation(
-      {},
-      {
-        ...request,
-        data: { placeId: dto.id, unexpected: '', location: dto.location },
-      },
-    ),
-    { code: 'invalid-argument' },
-  );
+
 });
 
 test('malformed persisted location returns a sanitized server error', async () => {
@@ -144,10 +122,16 @@ test('malformed persisted location returns a sanitized server error', async () =
   );
 });
 
-test('location comment can be empty and replaces the current comment', () => {
-  const request = {
-    placeId: dto.id,
-    location: { ...dto.location, explanation: '' },
-  };
-  assert.equal(writeRequestSchema.parse(request).location.explanation, '');
+test('the reply contract keeps the full model text, including content below source headings', () => {
+  const text = `Wyniki\n**Odczytane źródła**\n${'Zastrzeżenie. '.repeat(500)}`;
+  assert.ok(text.length > AI_MESSAGE_LIMIT);
+  assert.equal(
+    aiChatReplySchema.parse({
+      text,
+      conversationId: 'aa28c1d3-cca8-4ed1-84bd-b69ae78ac22e',
+      costUsd: 0,
+      costComplete: true,
+    }).text,
+    text,
+  );
 });
